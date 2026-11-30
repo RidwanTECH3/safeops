@@ -2,9 +2,6 @@
 
 Projet DevSecOps : reprise de l'application **VAmPI** (commit de référence `f16052d`) afin de mettre en place des garde-fous et des pipelines sécurisés garantissant que seul du code validé et sécurisé atteint la branche `main`.
 
-> L'objectif n'est pas de réécrire l'application, mais d'automatiser et de sécuriser son cycle de vie.
-
----
 
 ## Sommaire
 
