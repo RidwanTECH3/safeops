@@ -4,11 +4,9 @@ Ce document définit comment l'équipe travaille sur ce dépôt. Toute contribut
 
 ## Équipe
 
-| Membre | Rôle |
-|---|---|
-| Ridwan Abdoulkader Houmed 
-| Adrien Sudja
-| Louka Moisson
+- Ridwan Abdoulkader Houmed
+- Adrien Sudja
+- Louka Moisson
 
 Suivi des tâches : tableau Jira **SAFEOPS** (clé `SCRUM`).
 
@@ -54,7 +52,7 @@ Types autorisés : `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`, `se
    git merge origin/develop
    ```
 5. Pousser la branche et ouvrir une **Pull Request vers `develop`**. Passer le ticket en **En cours de revue**.
-6. Après approbation et merge, supprimer la branche et passer le ticket en **Terminé**.
+6. Après approbation et merge, passer le ticket en **Terminé**. Les branches ne sont jamais supprimées, pour conserver la traçabilité.
 
 ## Convention de commits
 
