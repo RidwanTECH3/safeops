@@ -1,0 +1,33 @@
+# Secrets: environment files hold credentials; only the template is versioned
+.env
+.env.*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+
+# Local SQLite databases: created at runtime, contain user data and plaintext passwords
+*.db
+*.sqlite
+*.sqlite3
+
+# Python bytecode and caches: regenerated automatically
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments: machine-specific, rebuilt from requirements.txt
+venv/
+.venv/
+
+# Logs: may leak tokens or personal data
+*.log
+
+# IDE settings: personal to each developer
+.vscode/
+.idea/
+
+# OS metadata files
+Thumbs.db
+.DS_Store
