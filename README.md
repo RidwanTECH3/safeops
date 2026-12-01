@@ -1,1 +1,230 @@
-# SafeOps - B-DEV-500
+# SAFE OPS – Sécurisation de VAmPI
+
+Projet DevSecOps : reprise de l'application **VAmPI** (commit de référence `f16052d`) afin de mettre en place des garde-fous et des pipelines sécurisés garantissant que seul du code validé et sécurisé atteint la branche `main`.
+
+
+## Sommaire
+
+1. [Présentation de l'application](#1-présentation-de-lapplication)
+2. [Stack technique](#2-stack-technique)
+3. [Composants](#3-composants)
+4. [Architecture et flux de données](#4-architecture-et-flux-de-données)
+5. [Points d'exposition](#5-points-dexposition)
+6. [Constats de sécurité initiaux](#6-constats-de-sécurité-initiaux)
+7. [Lancer l'application](#7-lancer-lapplication)
+8. [Workflows CI/CD](#8-workflows-cicd)
+9. [Rapports de sécurité](#9-rapports-de-sécurité)
+
+---
+
+## 1. Présentation de l'application
+
+**VAmPI** (*Vulnerable API*) est une API REST développée en Python/Flask. Elle permet de gérer des **utilisateurs** et des **livres** (chaque livre possède un contenu secret et appartient à un utilisateur).
+
+L'application est **volontairement vulnérable** : elle a été conçue pour évaluer des outils de sécurité et illustrer les failles de l'**OWASP API Security Top 10**.
+
+Son comportement dépend de deux variables d'environnement :
+
+| Variable | Rôle | Valeur par défaut |
+|---|---|---|
+| `vulnerable` | `1` = mode vulnérable, `0` = mode « sécurisé » | `1` |
+| `tokentimetolive` | Durée de validité du token JWT (secondes) | `60` |
+
+> ⚠️ Même avec `vulnerable=0`, certaines failles restent présentes (ex. : route `/users/v1/_debug`).
+
+---
+
+## 2. Stack technique
+
+| Couche | Technologie | Version |
+|---|---|---|
+| Langage | Python | 3.11 |
+| Framework web | Flask | 2.2.2 |
+| Routage / spécification API | Connexion (OpenAPI 3) | 2.14.2 |
+| ORM | SQLAlchemy / Flask-SQLAlchemy | 2.0.2 / 3.0.3 |
+| Base de données | SQLite (fichier local) | — |
+| Authentification | JWT (PyJWT, algorithme HS256) | 2.6.0 |
+| Validation des entrées | jsonschema | 4.17.3 |
+| Documentation API | Swagger UI | — |
+| Conteneurisation | Docker / Docker Compose (`python:3.11-alpine`) | — |
+
+---
+
+## 3. Composants
+
+```
+VAmPI/
+├── app.py                  # Point d'entrée : lance le serveur (0.0.0.0:5000)
+├── config.py               # Création de l'app, config BDD et clé secrète JWT
+├── api_views/              # Contrôleurs (logique des routes)
+│   ├── main.py             #   - accueil et initialisation de la BDD
+│   ├── users.py            #   - gestion des utilisateurs et authentification
+│   ├── books.py            #   - gestion des livres
+│   └── json_schemas.py     #   - schémas de validation des requêtes
+├── models/                 # Modèles de données (tables)
+│   ├── user_model.py       #   - table users (username, password, email, admin)
+│   └── books_model.py      #   - table books (book_title, secret_content, user_id)
+├── database/               # Emplacement du fichier SQLite (database.db)
+├── openapi_specs/
+│   ├── openapi3.yml        # Définition de toutes les routes de l'API
+│   └── VAmPI.postman_collection.json
+├── requirements.txt        # Dépendances Python
+├── Dockerfile
+└── docker-compose.yaml     # 2 instances : vampi-secure (5001) et vampi-vulnerable (5002)
+```
+
+| Composant | Rôle |
+|---|---|
+| **Serveur API** (`app.py`, `config.py`) | Démarre Flask via Connexion et charge la spécification OpenAPI |
+| **Routage** (`openapi3.yml`) | Associe chaque route HTTP à une fonction Python (`operationId`) et valide les requêtes |
+| **Contrôleurs** (`api_views/`) | Traitent les requêtes, vérifient le token JWT, renvoient les réponses JSON |
+| **Modèles** (`models/`) | Accès aux données via SQLAlchemy |
+| **Base de données** (`database/database.db`) | Stockage des utilisateurs et des livres (SQLite) |
+
+---
+
+## 4. Architecture et flux de données
+
+```mermaid
+flowchart LR
+    C[Client HTTP<br/>navigateur / Postman / Swagger UI] -->|HTTP :5000| X[Connexion<br/>openapi3.yml]
+    X --> M[api_views/main.py]
+    X --> U[api_views/users.py]
+    X --> B[api_views/books.py]
+    M --> MU[models/User]
+    U --> MU
+    B --> MB[models/Book]
+    MU --> DB[(SQLite<br/>database.db)]
+    MB --> DB
+    U -. renvoie un JWT .-> C
+```
+
+**Déroulement d'une requête :**
+
+1. Le client envoie une requête HTTP sur le port `5000`.
+2. **Connexion** lit `openapi3.yml`, identifie la fonction associée dans `api_views/` et valide le format de la requête.
+3. Le contrôleur interroge la base SQLite via les modèles de `models/`.
+4. La réponse est renvoyée au format JSON.
+
+**Flux d'authentification :**
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as VAmPI
+    participant DB as SQLite
+    C->>API: POST /users/v1/login (username, password)
+    API->>DB: Recherche de l'utilisateur
+    DB-->>API: Utilisateur (mot de passe en clair)
+    API-->>C: auth_token (JWT signé avec SECRET_KEY)
+    C->>API: GET /me<br/>Authorization: Bearer <token>
+    API->>API: Vérification du JWT
+    API-->>C: Informations de l'utilisateur
+```
+
+**Données sensibles manipulées :** mots de passe, emails, statut administrateur, contenu secret des livres, tokens JWT.
+
+---
+
+## 5. Points d'exposition
+
+L'API expose **14 routes** sur le port `5000` (Swagger UI disponible sur `/ui`).
+
+| Méthode | Route | Authentification | Description |
+|---|---|:---:|---|
+| GET | `/createdb` | ❌ | Réinitialise et remplit la base de données |
+| GET | `/` | ❌ | Page d'accueil |
+| GET | `/users/v1` | ❌ | Liste des utilisateurs |
+| GET | `/users/v1/_debug` | ❌ | Liste des utilisateurs avec leurs mots de passe |
+| POST | `/users/v1/register` | ❌ | Inscription |
+| POST | `/users/v1/login` | ❌ | Connexion (renvoie un JWT) |
+| GET | `/users/v1/{username}` | ❌ | Détails d'un utilisateur |
+| GET | `/me` | ✅ | Informations de l'utilisateur connecté |
+| DELETE | `/users/v1/{username}` | ✅ (admin) | Suppression d'un utilisateur |
+| PUT | `/users/v1/{username}/email` | ✅ | Modification de l'email |
+| PUT | `/users/v1/{username}/password` | ✅ | Modification du mot de passe |
+| GET | `/books/v1` | ❌ | Liste des livres |
+| POST | `/books/v1` | ✅ | Ajout d'un livre |
+| GET | `/books/v1/{book_title}` | ✅ | Détails et secret d'un livre |
+
+---
+
+## 6. Constats de sécurité initiaux
+
+Constats relevés lors de l'inspection manuelle du code (avant tout scan automatisé).
+
+### Failles applicatives (mode `vulnerable=1`)
+
+| Faille | Localisation | Catégorie OWASP API Top 10 |
+|---|---|---|
+| Injection SQL (requête construite par f-string) | `models/user_model.py` → `get_user()` | API8 – Security Misconfiguration / Injection |
+| Exposition des mots de passe en clair | `GET /users/v1/_debug` | API3 – Broken Object Property Level Authorization |
+| Inscription en tant qu'administrateur (*mass assignment*) | `POST /users/v1/register` | API3 – Broken Object Property Level Authorization |
+| Énumération des utilisateurs et des mots de passe | `POST /users/v1/login` | API2 – Broken Authentication |
+| Modification du mot de passe d'un autre utilisateur | `PUT /users/v1/{username}/password` | API1 – Broken Object Level Authorization |
+| Accès au livre d'un autre utilisateur (BOLA) | `GET /books/v1/{book_title}` | API1 – Broken Object Level Authorization |
+| Déni de service par expression régulière (ReDoS) | `PUT /users/v1/{username}/email` | API4 – Unrestricted Resource Consumption |
+| Absence de limitation du nombre de requêtes | Toutes les routes, notamment `/login` | API4 – Unrestricted Resource Consumption |
+| Réinitialisation de la BDD sans authentification | `GET /createdb` | API5 – Broken Function Level Authorization |
+
+### Problèmes de configuration et de code
+
+- **Clé secrète JWT en dur et faible** : `SECRET_KEY = 'random'` dans `config.py`, ce qui permet de forger des tokens.
+- **Mots de passe stockés en clair** dans la base (aucun hachage).
+- **Identifiants par défaut codés en dur** (`admin` / `pass1`, etc.) dans `models/user_model.py`.
+- **Mode debug Flask activé** (`debug=True`) et écoute sur toutes les interfaces (`0.0.0.0`).
+
+### Problèmes liés à Docker
+
+- Conteneur exécuté en **root** (aucun `USER` défini) — confirmé par Trivy (`DS-0002`, HIGH).
+- Outils inutiles installés dans l'image de build (`bash`, `nano`, `g++`), sans `--no-cache` — confirmé par Trivy (`DS-0025`, HIGH).
+- Absence d'instruction `HEALTHCHECK` — relevé par Trivy (`DS-0026`, LOW).
+- `COPY . /vampi` : copie de tout le contexte de build.
+- Mode vulnérable activé par défaut (`ENV vulnerable=1`).
+
+### Dépendances
+
+Les dépendances sont figées à des versions anciennes. Le scan Trivy initial relève **15 vulnérabilités** dans `requirements.txt` :
+
+| Bibliothèque | Version installée | CRITICAL | HIGH | MEDIUM | LOW | Version corrigeant tout |
+|---|---|:---:|:---:|:---:|:---:|---|
+| PyJWT | 2.6.0 | 1 | 5 | 6 | 1 | 2.15.0 |
+| Flask | 2.2.2 | 0 | 1 | 0 | 1 | 3.1.3 |
+| **Total** | | **1** | **6** | **6** | **2** | |
+
+PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieurs **contournements d'authentification** (ex. : CVE-2026-102268, CRITICAL). C'est d'autant plus sensible que toute l'authentification de VAmPI repose sur les JWT.
+
+> ⚠️ La mise à jour de Flask vers la branche 3.x peut casser la compatibilité avec Connexion 2.x : à vérifier lors de la remédiation.
+
+### Secrets
+
+- Trivy détecte un **token JWT** dans `openapi_specs/openapi3.yml` (ligne 193, MEDIUM). Il s'agit d'un exemple de réponse dans la documentation de l'API, mais il doit être analysé (vrai ou faux positif) et traité.
+- En revanche, Trivy **ne détecte pas** la clé secrète `SECRET_KEY = 'random'` de `config.py`, ni les mots de passe par défaut de `models/user_model.py` : ces valeurs sont trop courtes ou trop génériques pour ses règles. Cela montre les limites d'un scan automatisé seul et justifie l'inspection manuelle et l'ajout d'autres outils de détection.
+
+---
+
+## 7. Lancer l'application
+
+*Section à compléter lors de l'étape « Collaboration » (Docker / Docker Compose).*
+
+---
+
+## 8. Workflows CI/CD
+
+*Section à compléter lors de l'étape « Automatisation » (`sec_ci.yml` et `sec_cd.yml`).*
+
+---
+
+## 9. Rapports de sécurité
+
+Les rapports de scan sont conservés et horodatés dans le dossier [`reports/`](reports/) afin de suivre l'évolution de la sécurité du projet.
+
+| Étape | Rapport | Vulnérabilités | Secrets | Misconfigurations |
+|---|---|:---:|:---:|:---:|
+| Inspection (scan initial) | [`reports/trivy-2026-11-30_1619.txt`](reports/trivy-2026-11-30_1619.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 1 | 3 |
+
+*C = CRITICAL, H = HIGH, M = MEDIUM, L = LOW*
+
+---
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour les règles de contribution.
