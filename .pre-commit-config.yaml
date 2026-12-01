@@ -1,0 +1,24 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Prevent direct commits to main
+      - id: no-commit-to-branch
+        args: [--branch, main, --branch, develop]
+
+      # Validate configuration files
+      - id: check-yaml
+      - id: check-json
+
+      # File quality
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+        exclude: ^reports/
+      - id: trailing-whitespace
+      - id: check-added-large-files
+
+  # Detect hardcoded secrets
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks
