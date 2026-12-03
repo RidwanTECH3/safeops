@@ -1,0 +1,74 @@
+# Politique de sécurité - SafeOps
+
+## Contexte
+
+L'application reprise, VAmPI (dans `vampi/`), est une API Flask **volontairement vulnérable**. Notre test d'intrusion y a confirmé notamment : exposition des mots de passe en clair via `/users/v1/_debug`, élévation de privilèges à l'inscription (*mass assignment*), injection SQL, secret JWT faible codé en dur, accès aux données d'autres utilisateurs (BOLA) et énumération des comptes.
+Le détail des failles et de leur exploitation est dans [pentest-vampi.md](pentest-vampi.md).
+Notre objectif n'est pas de réécrire l'application, mais d'empêcher que du code non vérifié atteigne `main`. Ce document décrit les mécanismes en place pour cela.
+
+## Mécanismes de sécurité
+
+### Fonctionnement commun des hooks pre-commit
+
+Les mécanismes 2 à 7 sont des hooks déclarés dans `.pre-commit-config.yaml` et exécutés par l'outil [pre-commit](https://pre-commit.com) à chaque `git commit`. Si un hook échoue, le commit est refusé.
+
+Limites communes à tous ces hooks :
+- ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `python -m pre_commit install` ;
+- ils seront donc **rejoués côté serveur par la CI** (phase 4), seul contrôle qu'un développeur ne peut pas désactiver ;
+- les versions des hooks sont épinglées par **tag** (`rev: v5.0.0`) et non par SHA : un tag peut être déplacé par le mainteneur du dépôt distant.
+
+### 1. `.gitignore`
+
+- **But** : éviter de versionner par erreur des fichiers sensibles (`.env`, clés privées `*.pem`/`*.key`, bases SQLite contenant les comptes et mots de passe en clair de VAmPI) ou inutiles (caches Python, environnements virtuels, logs, fichiers d'IDE et système).
+- **Méthode et outil** : liste d'exclusion par motifs de noms de fichiers, appliquée par Git. Seul `.env.example` est réintégré, comme modèle sans valeurs.
+- **Limites** : ne bloque rien (`git add -f` passe outre) ; n'agit pas sur un fichier déjà versionné ; ne regarde que le nom, jamais le contenu (un secret dans `config.py` n'est pas concerné).
+
+### 2. `no-commit-to-branch`
+
+- **But** : empêcher les commits directs sur `main` et `develop`, pour que toute modification passe par une branche de tâche et une Pull Request relue.
+- **Méthode et outil** : hook `no-commit-to-branch` de `pre-commit-hooks`, configuré avec `--branch main --branch develop`. Il refuse le commit si la branche courante est l'une des deux.
+- **Limites** : ne bloque pas un merge fait depuis l'interface GitHub, ni un push direct vers `main` ou `develop` ; ne s'exécute pas lors d'un `git merge` local, qui ne déclenche pas le hook de pre-commit.
+
+### 3. `check-yaml` / `check-json`
+
+- **But** : garantir que les fichiers de configuration (YAML, JSON) sont syntaxiquement valides, pour éviter qu'un fichier cassé fasse échouer ou se comporter anormalement un outil (Compose, workflows, spécification OpenAPI).
+- **Méthode et outil** : hooks `check-yaml` et `check-json` de `pre-commit-hooks`, qui analysent chaque fichier `.yaml`/`.yml`/`.json` modifié et refusent le commit en cas d'erreur de syntaxe.
+- **Limites** : vérifient la syntaxe seulement, pas le sens : une clé mal nommée, une valeur incohérente ou une configuration non sécurisée (port exposé, mode debug) passent.
+
+### 4. `check-merge-conflict`
+
+- **But** : empêcher de commiter des marqueurs de conflit (`<<<<<<<`, `=======`, `>>>>>>>`), qui produisent un code cassé ou mélangeant deux versions sans relecture.
+- **Méthode et outil** : hook `check-merge-conflict` de `pre-commit-hooks`, qui recherche ces marqueurs dans les fichiers commités.
+- **Limites** : ne s'active que pendant un merge ou un rebase en cours ; ne détecte pas un conflit « logique » (deux changements compatibles textuellement mais incohérents fonctionnellement).
+
+### 5. `end-of-file-fixer` / `trailing-whitespace`
+
+- **But** : normaliser les fichiers (un saut de ligne final, pas d'espaces en fin de ligne) pour que les diffs ne contiennent que de vrais changements, ce qui rend la relecture en Pull Request plus fiable.
+- **Méthode et outil** : hooks `end-of-file-fixer` et `trailing-whitespace` de `pre-commit-hooks`. Ils corrigent eux-mêmes le fichier et bloquent le commit : il suffit de refaire `git add` puis `git commit`. Le dossier `reports/` est exclu de `end-of-file-fixer`, car les rapports de scan sont des sorties brutes d'outils et doivent rester identiques à ce que l'outil a produit.
+- **Limites** : mise en forme uniquement, aucune vérification de sécurité ; l'exclusion de `reports/` ne s'applique pas à `trailing-whitespace`, qui peut donc encore modifier les rapports.
+
+### 6. `check-added-large-files`
+
+- **But** : empêcher l'ajout de fichiers volumineux (binaires, archives, dumps de base de données) qui alourdissent définitivement l'historique et peuvent contenir des données sensibles.
+- **Méthode et outil** : hook `check-added-large-files` de `pre-commit-hooks`, qui refuse tout nouveau fichier de plus de 500 Ko (seuil par défaut).
+- **Limites** : ne contrôle que la taille, pas le contenu (un petit fichier sensible passe) ; ne vérifie que les fichiers nouvellement ajoutés, pas un fichier existant qui grossit.
+
+### 7. Gitleaks (détection de secrets)
+
+- **But** : empêcher qu'un secret (token, mot de passe, clé d'API, clé privée) soit commité, car un secret présent dans l'historique doit être considéré comme compromis.
+- **Méthode et outil** : détection de secrets par [Gitleaks](https://github.com/gitleaks/gitleaks), exécuté en hook sur les changements indexés. Il combine des règles (expressions régulières propres à chaque type de secret connu) et un calcul d'entropie (caractère aléatoire de la chaîne).
+- **Limites** : faux positifs possibles (exemples de tokens dans une documentation) ; ne détecte pas les secrets « faibles » sans motif reconnaissable (ex. `SECRET_KEY='random'` dans `vampi/config.py`) ; n'analyse que les changements du commit, pas l'historique déjà présent.
+
+### 8. Revue de code obligatoire par Pull Request
+
+- **But** : garantir qu'aucune modification n'atteint `develop` ou `main` sans avoir été relue par un autre membre, pour détecter ce que les outils automatiques ne voient pas (logique, périmètre, secrets faibles).
+- **Méthode et outil** : règle d'équipe définie dans [CONTRIBUTING.md](CONTRIBUTING.md) : une branche par ticket Jira, une Pull Request GitHub vers `develop`, au moins une approbation d'un autre membre avant le merge.
+- **Limites** : règle organisationnelle, pas encore imposée techniquement (aucune protection de branche configurée sur GitHub à ce jour) ; l'efficacité dépend de l'attention du relecteur.
+
+## Exceptions et faux positifs
+
+Complétée lors de l'intégration du code de l'application (phase 2).
+
+## Stratégie de seuils
+
+À définir en phase 4.
