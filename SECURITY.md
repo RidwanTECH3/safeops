@@ -63,11 +63,34 @@ Limites communes à tous ces hooks :
 
 - **But** : garantir qu'aucune modification n'atteint `develop` ou `main` sans avoir été relue par un autre membre, pour détecter ce que les outils automatiques ne voient pas (logique, périmètre, secrets faibles).
 - **Méthode et outil** : règle d'équipe définie dans [CONTRIBUTING.md](CONTRIBUTING.md) : une branche par ticket Jira, une Pull Request GitHub vers `develop`, au moins une approbation d'un autre membre avant le merge.
-- **Limites** : règle organisationnelle, pas encore imposée techniquement (aucune protection de branche configurée sur GitHub à ce jour) ; l'efficacité dépend de l'attention du relecteur.
+- **Limites** : règle organisationnelle, non imposée techniquement. Le groupe n'a pas les droits d'administration sur le dépôt de l'organisation Epitech : il ne peut pas activer les protections de branche GitHub (Pull Request obligatoire, approbation requise, contrôles requis avant merge, blocage du push direct). Un push direct ou un merge sans approbation reste donc possible ; l'efficacité dépend de la discipline de l'équipe et de l'attention du relecteur.
 
 ## Exceptions et faux positifs
 
-Complétée lors de l'intégration du code de l'application (phase 2).
+VAmPI a été importé depuis le commit upstream `f16052d`. Les corrections
+ci-dessous permettent de passer les contrôles pre-commit de SAFEOPS.
+
+| Contrôle | Fichier | Traitement |
+| --- | --- | --- |
+| `gitleaks` (`jwt`) | `vampi/openapi_specs/openapi3.yml` | **Corrigé**. Le JWT présent dans un exemple OpenAPI a été remplacé par `<access_token>`. Aucune exception Gitleaks n’a été ajoutée pour cet exemple. |
+| `end-of-file-fixer` | `vampi/README.md` | **Corrigé**. Suppression d’une ligne vide en fin de fichier. |
+| `trailing-whitespace` | `vampi/README.md` | **Corrigé**. Suppression d’un espace en fin de ligne. |
+| `end-of-file-fixer` | `vampi/api_views/books.py` | **Corrigé**. Ajout du saut de ligne final. |
+| `trailing-whitespace` | `vampi/api_views/users.py` | **Corrigé**. Suppression des espaces sur une ligne vide. |
+| `end-of-file-fixer` | `vampi/openapi_specs/VAmPI.postman_collection.json` | **Corrigé**. Ajout du saut de ligne final. |
+
+Vérification des dossiers exclus à l'import : `git ls-files -- vampi/.github/ vampi/.git/` n'affiche rien, y compris sur le commit d'import `897f0bc`. Le `.git/` et le `.github/` (workflows) de VAmPI ne sont donc pas versionnés dans ce dépôt.
+
+### Clé de signature faible non signalée dans `vampi/config.py`
+
+Lors de l’import, le hook Gitleaks `v8.24.2` n’a pas signalé la clé de
+signature JWT codée en dur dans `vampi/config.py`. Les essais locaux
+avec la configuration par défaut ont confirmé ce faux négatif dans
+les conditions testées. Aucune exception Gitleaks n’a été ajoutée.
+
+Le rapport de pentest documente l’impact de cette clé faible (V4).
+La remédiation proposée consiste à charger une clé de signature forte
+depuis une variable d’environnement.
 
 ## Stratégie de seuils
 
