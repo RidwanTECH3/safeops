@@ -67,8 +67,7 @@ Limites communes à tous ces hooks :
 
 ## Exceptions et faux positifs
 
-VAmPI a été importé depuis le commit upstream `f16052d`. Les corrections
-ci-dessous permettent de passer les contrôles pre-commit de SAFEOPS.
+VAmPI a été importé depuis le commit upstream `f16052d`. Au premier passage de `pre-commit run` sur les fichiers préparés pour l'import, trois hooks ont échoué : `gitleaks`, `end-of-file-fixer` et `trailing-whitespace`. Après les corrections ci-dessous, tous les hooks applicables sont passés et le commit d'import a été créé sans `--no-verify`.
 
 | Contrôle | Fichier | Traitement |
 | --- | --- | --- |
@@ -83,14 +82,11 @@ Vérification des dossiers exclus à l'import : `git ls-files -- vampi/.github/ 
 
 ### Clé de signature faible non signalée dans `vampi/config.py`
 
-Lors de l’import, le hook Gitleaks `v8.24.2` n’a pas signalé la clé de
-signature JWT codée en dur dans `vampi/config.py`. Les essais locaux
-avec la configuration par défaut ont confirmé ce faux négatif dans
-les conditions testées. Aucune exception Gitleaks n’a été ajoutée.
+Lors de l'import, le hook Gitleaks `v8.24.2` n'a pas signalé la clé de signature JWT codée en dur dans `vampi/config.py`. Les essais locaux avec la configuration par défaut ont confirmé ce faux négatif dans les conditions testées. Aucune exception Gitleaks n'a été ajoutée.
 
-Le rapport de pentest documente l’impact de cette clé faible (V4).
-La remédiation proposée consiste à charger une clé de signature forte
-depuis une variable d’environnement.
+Le rapport de pentest documente l'impact de cette clé faible (V4).
+
+**Statut — risque connu, correction à planifier.** La remédiation proposée consiste à charger une clé de signature forte depuis une variable d'environnement. Le ticket de correction et son échéance restent à définir.
 
 ## Stratégie de seuils
 
