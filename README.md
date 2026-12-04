@@ -23,14 +23,15 @@ Projet DevSecOps : reprise de l'application **VAmPI** (commit de référence `f1
 
 L'application est **volontairement vulnérable** : elle a été conçue pour évaluer des outils de sécurité et illustrer les failles de l'**OWASP API Security Top 10**.
 
-Son comportement dépend de deux variables d'environnement :
+Son comportement dépend de trois variables d'environnement :
 
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
 | `vulnerable` | `1` = mode vulnérable, `0` = mode « sécurisé » | `1` |
 | `tokentimetolive` | Durée de validité du token JWT (secondes) | `60` |
+| `SECRET_KEY` | Clé de signature des JWT | Aucune : l'application refuse de démarrer si elle est absente ou vide (modèle dans [`.env.example`](.env.example)) |
 
-> ⚠️ Même avec `vulnerable=0`, certaines failles restent présentes (ex. : route `/users/v1/_debug`).
+> Attention : Même avec `vulnerable=0`, certaines failles restent présentes (ex. : route `/users/v1/_debug`).
 
 ---
 
@@ -132,20 +133,20 @@ L'API expose **14 routes** sur le port `5000` (Swagger UI disponible sur `/ui`).
 
 | Méthode | Route | Authentification | Description |
 |---|---|:---:|---|
-| GET | `/createdb` | ❌ | Réinitialise et remplit la base de données |
-| GET | `/` | ❌ | Page d'accueil |
-| GET | `/users/v1` | ❌ | Liste des utilisateurs |
-| GET | `/users/v1/_debug` | ❌ | Liste des utilisateurs avec leurs mots de passe |
-| POST | `/users/v1/register` | ❌ | Inscription |
-| POST | `/users/v1/login` | ❌ | Connexion (renvoie un JWT) |
-| GET | `/users/v1/{username}` | ❌ | Détails d'un utilisateur |
-| GET | `/me` | ✅ | Informations de l'utilisateur connecté |
-| DELETE | `/users/v1/{username}` | ✅ (admin) | Suppression d'un utilisateur |
-| PUT | `/users/v1/{username}/email` | ✅ | Modification de l'email |
-| PUT | `/users/v1/{username}/password` | ✅ | Modification du mot de passe |
-| GET | `/books/v1` | ❌ | Liste des livres |
-| POST | `/books/v1` | ✅ | Ajout d'un livre |
-| GET | `/books/v1/{book_title}` | ✅ | Détails et secret d'un livre |
+| GET | `/createdb` | Non | Réinitialise et remplit la base de données |
+| GET | `/` | Non | Page d'accueil |
+| GET | `/users/v1` | Non | Liste des utilisateurs |
+| GET | `/users/v1/_debug` | Non | Liste des utilisateurs avec leurs mots de passe |
+| POST | `/users/v1/register` | Non | Inscription |
+| POST | `/users/v1/login` | Non | Connexion (renvoie un JWT) |
+| GET | `/users/v1/{username}` | Non | Détails d'un utilisateur |
+| GET | `/me` | Oui | Informations de l'utilisateur connecté |
+| DELETE | `/users/v1/{username}` | Oui (admin) | Suppression d'un utilisateur |
+| PUT | `/users/v1/{username}/email` | Oui | Modification de l'email |
+| PUT | `/users/v1/{username}/password` | Oui | Modification du mot de passe |
+| GET | `/books/v1` | Non | Liste des livres |
+| POST | `/books/v1` | Oui | Ajout d'un livre |
+| GET | `/books/v1/{book_title}` | Oui | Détails et secret d'un livre |
 
 ---
 
@@ -169,7 +170,7 @@ Constats relevés lors de l'inspection manuelle du code (avant tout scan automat
 
 ### Problèmes de configuration et de code
 
-- **Clé secrète JWT en dur et faible** : `SECRET_KEY = 'random'` dans `config.py`, ce qui permet de forger des tokens.
+- **Clé secrète JWT en dur et faible** : `SECRET_KEY = 'random'` dans `config.py`, ce qui permet de forger des tokens. **Corrigé** : la clé est désormais lue depuis la variable d'environnement `SECRET_KEY` (SCRUM-47).
 - **Mots de passe stockés en clair** dans la base (aucun hachage).
 - **Identifiants par défaut codés en dur** (`admin` / `pass1`, etc.) dans `models/user_model.py`.
 - **Mode debug Flask activé** (`debug=True`) et écoute sur toutes les interfaces (`0.0.0.0`).
@@ -194,11 +195,12 @@ Les dépendances sont figées à des versions anciennes. Le scan Trivy initial r
 
 PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieurs **contournements d'authentification** (ex. : CVE-2026-102268, CRITICAL). C'est d'autant plus sensible que toute l'authentification de VAmPI repose sur les JWT.
 
-> ⚠️ La mise à jour de Flask vers la branche 3.x peut casser la compatibilité avec Connexion 2.x : à vérifier lors de la remédiation.
+> Attention : La mise à jour de Flask vers la branche 3.x peut casser la compatibilité avec Connexion 2.x : à vérifier lors de la remédiation.
 
 ### Secrets
 
 - Trivy détecte un **token JWT** dans `openapi_specs/openapi3.yml` (ligne 193, MEDIUM). Il s'agit d'un exemple de réponse dans la documentation de l'API, mais il doit être analysé (vrai ou faux positif) et traité.
+- Lors de l'import du code dans le dépôt (phase 2), ce JWT d'exemple a été remplacé par `<access_token>` (voir [SECURITY.md](SECURITY.md#exceptions-et-faux-positifs), section « Exceptions et faux positifs »).
 - En revanche, Trivy **ne détecte pas** la clé secrète `SECRET_KEY = 'random'` de `config.py`, ni les mots de passe par défaut de `models/user_model.py` : ces valeurs sont trop courtes ou trop génériques pour ses règles. Cela montre les limites d'un scan automatisé seul et justifie l'inspection manuelle et l'ajout d'autres outils de détection.
 
 ---
@@ -206,6 +208,8 @@ PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieu
 ## 7. Lancer l'application
 
 *Section à compléter lors de l'étape « Collaboration » (Docker / Docker Compose).*
+
+`SECRET_KEY` doit être définie avant tout lancement (voir [`.env.example`](.env.example)).
 
 ---
 
@@ -222,8 +226,15 @@ Les rapports de scan sont conservés et horodatés dans le dossier [`reports/`](
 | Étape | Rapport | Vulnérabilités | Secrets | Misconfigurations |
 |---|---|:---:|:---:|:---:|
 | Inspection (scan initial) | [`reports/trivy-2026-11-30_1619.txt`](reports/trivy-2026-11-30_1619.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 1 | 3 |
+| Contribution (après l'import de VAmPI) | [`reports/trivy-2026-12-02_17-03-34.txt`](reports/trivy-2026-12-02_17-03-34.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
+| Contribution (scan de contrôle) | [`reports/trivy-2026-12-03_1213.txt`](reports/trivy-2026-12-03_1213.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
 
 *C = CRITICAL, H = HIGH, M = MEDIUM, L = LOW*
+
+La phase 2 comporte deux rapports : le premier a été produit juste après l'import du code (scan limité au dossier `vampi/`), le second est le scan de contrôle de fin d'étape Contribution, lancé sur l'ensemble du dépôt.
+
+Le secret détecté passe de 1 à 0 : le JWT d'exemple de `openapi3.yml` a été remplacé lors de l'import.
+Les 15 vulnérabilités des dépendances et les 3 mauvaises configurations du Dockerfile sont inchangées : elles seront traitées en phase 3 (Dockerfile durci) et en phase 4 (analyse des dépendances, SCA).
 
 ---
 

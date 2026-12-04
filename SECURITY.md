@@ -3,7 +3,7 @@
 ## Contexte
 
 L'application reprise, VAmPI (dans `vampi/`), est une API Flask **volontairement vulnérable**. Notre test d'intrusion y a confirmé notamment : exposition des mots de passe en clair via `/users/v1/_debug`, élévation de privilèges à l'inscription (*mass assignment*), injection SQL, secret JWT faible codé en dur, accès aux données d'autres utilisateurs (BOLA) et énumération des comptes.
-Le détail des failles et de leur exploitation est dans [pentest-vampi.md](pentest-vampi.md).
+Le détail des failles et de leur exploitation est dans [docs/pentest-vampi.md](docs/pentest-vampi.md).
 Notre objectif n'est pas de réécrire l'application, mais d'empêcher que du code non vérifié atteigne `main`. Ce document décrit les mécanismes en place pour cela.
 
 ## Mécanismes de sécurité
@@ -13,9 +13,9 @@ Notre objectif n'est pas de réécrire l'application, mais d'empêcher que du co
 Les mécanismes 2 à 7 sont des hooks déclarés dans `.pre-commit-config.yaml` et exécutés par l'outil [pre-commit](https://pre-commit.com) à chaque `git commit`. Si un hook échoue, le commit est refusé.
 
 Limites communes à tous ces hooks :
-- ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `python -m pre_commit install` ;
+- ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `pre-commit install` (variantes par système dans [CONTRIBUTING.md](CONTRIBUTING.md)) ;
 - ils seront donc **rejoués côté serveur par la CI** (phase 4), seul contrôle qu'un développeur ne peut pas désactiver ;
-- les versions des hooks sont épinglées par **tag** (`rev: v5.0.0`) et non par SHA : un tag peut être déplacé par le mainteneur du dépôt distant.
+- les versions des hooks sont épinglées par SHA de commit (`rev: <sha>  # frozen: <tag>`) : le code exécuté ne peut pas changer à notre insu, même si le mainteneur déplace un tag. En contrepartie, les mises à jour ne sont plus automatiques et doivent être faites volontairement (`pre-commit autoupdate --freeze`), puis testées.
 
 ### 1. `.gitignore`
 
@@ -44,8 +44,8 @@ Limites communes à tous ces hooks :
 ### 5. `end-of-file-fixer` / `trailing-whitespace`
 
 - **But** : normaliser les fichiers (un saut de ligne final, pas d'espaces en fin de ligne) pour que les diffs ne contiennent que de vrais changements, ce qui rend la relecture en Pull Request plus fiable.
-- **Méthode et outil** : hooks `end-of-file-fixer` et `trailing-whitespace` de `pre-commit-hooks`. Ils corrigent eux-mêmes le fichier et bloquent le commit : il suffit de refaire `git add` puis `git commit`. Le dossier `reports/` est exclu de `end-of-file-fixer`, car les rapports de scan sont des sorties brutes d'outils et doivent rester identiques à ce que l'outil a produit.
-- **Limites** : mise en forme uniquement, aucune vérification de sécurité ; l'exclusion de `reports/` ne s'applique pas à `trailing-whitespace`, qui peut donc encore modifier les rapports.
+- **Méthode et outil** : hooks `end-of-file-fixer` et `trailing-whitespace` de `pre-commit-hooks`. Ils corrigent eux-mêmes le fichier et bloquent le commit : il suffit de refaire `git add` puis `git commit`. Le dossier `reports/` est exclu des deux hooks, car les rapports de scan sont des sorties brutes d'outils et doivent rester identiques à ce que l'outil a produit.
+- **Limites** : mise en forme uniquement, aucune vérification de sécurité.
 
 ### 6. `check-added-large-files`
 
@@ -86,7 +86,7 @@ Lors de l'import, le hook Gitleaks `v8.24.2` n'a pas signalé la clé de signatu
 
 Le rapport de pentest documente l'impact de cette clé faible (V4).
 
-**Statut — risque connu, correction à planifier.** La remédiation proposée consiste à charger une clé de signature forte depuis une variable d'environnement. Le ticket de correction et son échéance restent à définir.
+**Statut — corrigé (SCRUM-47).** La clé est désormais chargée depuis la variable d'environnement SECRET_KEY, sans valeur par défaut. Un modèle est fourni dans .env.example.
 
 ## Stratégie de seuils
 
