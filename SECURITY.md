@@ -44,8 +44,8 @@ Limites communes à tous ces hooks :
 ### 5. `end-of-file-fixer` / `trailing-whitespace`
 
 - **But** : normaliser les fichiers (un saut de ligne final, pas d'espaces en fin de ligne) pour que les diffs ne contiennent que de vrais changements, ce qui rend la relecture en Pull Request plus fiable.
-- **Méthode et outil** : hooks `end-of-file-fixer` et `trailing-whitespace` de `pre-commit-hooks`. Ils corrigent eux-mêmes le fichier et bloquent le commit : il suffit de refaire `git add` puis `git commit`. Le dossier `reports/` est exclu de `end-of-file-fixer`, car les rapports de scan sont des sorties brutes d'outils et doivent rester identiques à ce que l'outil a produit.
-- **Limites** : mise en forme uniquement, aucune vérification de sécurité ; l'exclusion de `reports/` ne s'applique pas à `trailing-whitespace`, qui peut donc encore modifier les rapports.
+- **Méthode et outil** : hooks `end-of-file-fixer` et `trailing-whitespace` de `pre-commit-hooks`. Ils corrigent eux-mêmes le fichier et bloquent le commit : il suffit de refaire `git add` puis `git commit`. Le dossier `reports/` est exclu des deux hooks, car les rapports de scan sont des sorties brutes d'outils et doivent rester identiques à ce que l'outil a produit.
+- **Limites** : mise en forme uniquement, aucune vérification de sécurité.
 
 ### 6. `check-added-large-files`
 
