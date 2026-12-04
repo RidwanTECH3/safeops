@@ -4,21 +4,29 @@ repos:
     hooks:
       # Prevent direct commits to main
       - id: no-commit-to-branch
+        name: Block direct commits to main and develop
         args: [--branch, main, --branch, develop]
 
       # Validate configuration files
       - id: check-yaml
+        name: Validate YAML syntax
       - id: check-json
+        name: Validate JSON syntax
 
       # File quality
       - id: check-merge-conflict
+        name: Detect leftover merge conflict markers
       - id: end-of-file-fixer
+        name: Add final newline (auto-fix)
         exclude: ^reports/
       - id: trailing-whitespace
+        name: Remove trailing whitespace (auto-fix)
       - id: check-added-large-files
+        name: Block files larger than 500 KB
 
   # Detect hardcoded secrets
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.24.2
     hooks:
       - id: gitleaks
+        name: Scan staged changes for secrets (Gitleaks)
