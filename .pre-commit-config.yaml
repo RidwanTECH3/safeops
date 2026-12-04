@@ -21,6 +21,7 @@ repos:
         exclude: ^reports/
       - id: trailing-whitespace
         name: Remove trailing whitespace (auto-fix)
+        exclude: ^reports/
       - id: check-added-large-files
         name: Block files larger than 500 KB
 
