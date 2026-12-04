@@ -13,7 +13,7 @@ Notre objectif n'est pas de réécrire l'application, mais d'empêcher que du co
 Les mécanismes 2 à 7 sont des hooks déclarés dans `.pre-commit-config.yaml` et exécutés par l'outil [pre-commit](https://pre-commit.com) à chaque `git commit`. Si un hook échoue, le commit est refusé.
 
 Limites communes à tous ces hooks :
-- ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `python -m pre_commit install` ;
+- ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `pre-commit install` (variantes par système dans [CONTRIBUTING.md](CONTRIBUTING.md)) ;
 - ils seront donc **rejoués côté serveur par la CI** (phase 4), seul contrôle qu'un développeur ne peut pas désactiver ;
 - les versions des hooks sont épinglées par **tag** (`rev: v5.0.0`) et non par SHA : un tag peut être déplacé par le mainteneur du dépôt distant.
 
