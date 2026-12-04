@@ -86,7 +86,7 @@ Lors de l'import, le hook Gitleaks `v8.24.2` n'a pas signalé la clé de signatu
 
 Le rapport de pentest documente l'impact de cette clé faible (V4).
 
-**Statut — risque connu, correction à planifier.** La remédiation proposée consiste à charger une clé de signature forte depuis une variable d'environnement. Le ticket de correction et son échéance restent à définir.
+**Statut — corrigé (SCRUM-47).** La clé est désormais chargée depuis la variable d'environnement SECRET_KEY, sans valeur par défaut. Un modèle est fourni dans .env.example.
 
 ## Stratégie de seuils
 
