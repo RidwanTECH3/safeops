@@ -31,7 +31,7 @@ Son comportement dépend de trois variables d'environnement :
 | `tokentimetolive` | Durée de validité du token JWT (secondes) | `60` |
 | `SECRET_KEY` | Clé de signature des JWT | Aucune : l'application refuse de démarrer si elle est absente ou vide (modèle dans [`.env.example`](.env.example)) |
 
-> ⚠️ Même avec `vulnerable=0`, certaines failles restent présentes (ex. : route `/users/v1/_debug`).
+> Attention : Même avec `vulnerable=0`, certaines failles restent présentes (ex. : route `/users/v1/_debug`).
 
 ---
 
@@ -133,20 +133,20 @@ L'API expose **14 routes** sur le port `5000` (Swagger UI disponible sur `/ui`).
 
 | Méthode | Route | Authentification | Description |
 |---|---|:---:|---|
-| GET | `/createdb` | ❌ | Réinitialise et remplit la base de données |
-| GET | `/` | ❌ | Page d'accueil |
-| GET | `/users/v1` | ❌ | Liste des utilisateurs |
-| GET | `/users/v1/_debug` | ❌ | Liste des utilisateurs avec leurs mots de passe |
-| POST | `/users/v1/register` | ❌ | Inscription |
-| POST | `/users/v1/login` | ❌ | Connexion (renvoie un JWT) |
-| GET | `/users/v1/{username}` | ❌ | Détails d'un utilisateur |
-| GET | `/me` | ✅ | Informations de l'utilisateur connecté |
-| DELETE | `/users/v1/{username}` | ✅ (admin) | Suppression d'un utilisateur |
-| PUT | `/users/v1/{username}/email` | ✅ | Modification de l'email |
-| PUT | `/users/v1/{username}/password` | ✅ | Modification du mot de passe |
-| GET | `/books/v1` | ❌ | Liste des livres |
-| POST | `/books/v1` | ✅ | Ajout d'un livre |
-| GET | `/books/v1/{book_title}` | ✅ | Détails et secret d'un livre |
+| GET | `/createdb` | Non | Réinitialise et remplit la base de données |
+| GET | `/` | Non | Page d'accueil |
+| GET | `/users/v1` | Non | Liste des utilisateurs |
+| GET | `/users/v1/_debug` | Non | Liste des utilisateurs avec leurs mots de passe |
+| POST | `/users/v1/register` | Non | Inscription |
+| POST | `/users/v1/login` | Non | Connexion (renvoie un JWT) |
+| GET | `/users/v1/{username}` | Non | Détails d'un utilisateur |
+| GET | `/me` | Oui | Informations de l'utilisateur connecté |
+| DELETE | `/users/v1/{username}` | Oui (admin) | Suppression d'un utilisateur |
+| PUT | `/users/v1/{username}/email` | Oui | Modification de l'email |
+| PUT | `/users/v1/{username}/password` | Oui | Modification du mot de passe |
+| GET | `/books/v1` | Non | Liste des livres |
+| POST | `/books/v1` | Oui | Ajout d'un livre |
+| GET | `/books/v1/{book_title}` | Oui | Détails et secret d'un livre |
 
 ---
 
@@ -195,7 +195,7 @@ Les dépendances sont figées à des versions anciennes. Le scan Trivy initial r
 
 PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieurs **contournements d'authentification** (ex. : CVE-2026-102268, CRITICAL). C'est d'autant plus sensible que toute l'authentification de VAmPI repose sur les JWT.
 
-> ⚠️ La mise à jour de Flask vers la branche 3.x peut casser la compatibilité avec Connexion 2.x : à vérifier lors de la remédiation.
+> Attention : La mise à jour de Flask vers la branche 3.x peut casser la compatibilité avec Connexion 2.x : à vérifier lors de la remédiation.
 
 ### Secrets
 
