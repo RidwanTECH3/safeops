@@ -15,7 +15,7 @@ Les mécanismes 2 à 7 sont des hooks déclarés dans `.pre-commit-config.yaml` 
 Limites communes à tous ces hooks :
 - ils s'exécutent **uniquement sur le poste du développeur** : `git commit --no-verify` les contourne, et ils sont inactifs tant qu'un membre n'a pas lancé `pre-commit install` (variantes par système dans [CONTRIBUTING.md](CONTRIBUTING.md)) ;
 - ils seront donc **rejoués côté serveur par la CI** (phase 4), seul contrôle qu'un développeur ne peut pas désactiver ;
-- les versions des hooks sont épinglées par **tag** (`rev: v5.0.0`) et non par SHA : un tag peut être déplacé par le mainteneur du dépôt distant.
+- les versions des hooks sont épinglées par SHA de commit (`rev: <sha>  # frozen: <tag>`) : le code exécuté ne peut pas changer à notre insu, même si le mainteneur déplace un tag. En contrepartie, les mises à jour ne sont plus automatiques et doivent être faites volontairement (`pre-commit autoupdate --freeze`), puis testées.
 
 ### 1. `.gitignore`
 
