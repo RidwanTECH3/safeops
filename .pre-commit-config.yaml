@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b  # frozen: v5.0.0
     hooks:
       # Prevent direct commits to main
       - id: no-commit-to-branch
@@ -27,7 +27,7 @@ repos:
 
   # Detect hardcoded secrets
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.24.2
+    rev: d5c275d6b2140fcb59bc3f58b8dd5350f5b19df6  # frozen: v8.24.2
     hooks:
       - id: gitleaks
         name: Scan staged changes for secrets (Gitleaks)
