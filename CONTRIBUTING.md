@@ -19,8 +19,12 @@ Suivi des tâches : tableau Jira **SAFEOPS** (clé `SCRUM`).
 Après chaque clone du dépôt, activez les hooks :
 
 ```sh
-python -m pre_commit install
+pre-commit install
 ```
+
+Si la commande n'est pas reconnue, utilisez selon votre système :
+- Windows : `python -m pre_commit install`
+- Linux / macOS : `python3 -m pre_commit install`
 
 ## Branches
 
