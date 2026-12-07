@@ -54,7 +54,7 @@ Son comportement dépend de trois variables d'environnement :
 ## 3. Composants
 
 ```
-VAmPI/
+vampi/
 ├── app.py                  # Point d'entrée : lance le serveur (0.0.0.0:5000)
 ├── config.py               # Création de l'app, config BDD et clé secrète JWT
 ├── api_views/              # Contrôleurs (logique des routes)
@@ -156,9 +156,11 @@ Constats relevés lors de l'inspection manuelle du code (avant tout scan automat
 
 ### Failles applicatives (mode `vulnerable=1`)
 
+Classement selon l'OWASP API Security Top 10 (édition 2023).
+
 | Faille | Localisation | Catégorie OWASP API Top 10 |
 |---|---|---|
-| Injection SQL (requête construite par f-string) | `models/user_model.py` → `get_user()` | API8 – Security Misconfiguration / Injection |
+| Injection SQL (requête construite par f-string) | `models/user_model.py` → `get_user()` | API8:2023 – Security Misconfiguration (Injection : API8:2019) |
 | Exposition des mots de passe en clair | `GET /users/v1/_debug` | API3 – Broken Object Property Level Authorization |
 | Inscription en tant qu'administrateur (*mass assignment*) | `POST /users/v1/register` | API3 – Broken Object Property Level Authorization |
 | Énumération des utilisateurs et des mots de passe | `POST /users/v1/login` | API2 – Broken Authentication |
