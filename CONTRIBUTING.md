@@ -12,7 +12,7 @@ Suivi des tâches : tableau Jira **SAFEOPS** (clé `SCRUM`).
 
 ## Prérequis
 
-- Git, configuré avec votre adresse `@epitech.eu`
+- Git, configuré avec l'adresse email liée à votre compte GitHub (`git config --global user.email`), pour que les commits soient attribués au bon compte
 - Python 3.11+ et `pre-commit`
 - Docker Desktop (avec Docker Compose v2)
 
@@ -36,7 +36,7 @@ Si la commande n'est pas reconnue, utilisez selon votre système :
 
 **Nommage des branches de tâche** : `<type>/SCRUM-<numéro>-<description-courte>`
 
-Exemples : `docs/SCRUM-9-contributing`, `feat/SCRUM-12-pre-commit`, `ci/SCRUM-17-sec-ci`, `fix/SCRUM-21-jwt-secret`
+Exemples : `docs/SCRUM-14-security-md`, `feat/SCRUM-20-pre-commit`, `fix/SCRUM-47-secret-key-env`, `ci/SCRUM-17-sec-ci`
 
 Types autorisés : `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`, `security`.
 
@@ -47,7 +47,7 @@ Types autorisés : `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`, `se
    ```sh
    git switch develop
    git pull
-   git switch -c feat/SCRUM-12-pre-commit
+   git switch -c feat/SCRUM-20-pre-commit
    ```
 3. Faire des commits petits et réguliers (voir la convention ci-dessous).
 4. Avant d'ouvrir la PR, se remettre à jour avec `develop` :
