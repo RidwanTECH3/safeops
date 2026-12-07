@@ -25,7 +25,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set, see .env.example}
       vulnerable: "1"
       tokentimetolive: "3600"
-    # Separate network: cannot reach the vampi service
+    # Separate network: vampi is not resolvable by name from here (limits documented in SECURITY.md)
     networks: [lab]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
