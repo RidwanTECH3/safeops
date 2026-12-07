@@ -1,12 +1,17 @@
-FROM python:3.11-alpine AS builder
+# Base image pinned by digest: refresh it regularly to pick up security fixes
+FROM python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1 AS builder
 WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-FROM python:3.11-alpine
+FROM python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1
+# Fixes already published by Alpine but not yet in the base image
+RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 vampi && adduser -S -u 10001 -G vampi -H vampi
 WORKDIR /vampi
 COPY --from=builder /install /usr/local
+# Installer tools are not needed at runtime
+RUN pip uninstall -y pip setuptools wheel
 COPY . /vampi/
 RUN chown vampi:vampi database
 ENV vulnerable=1
