@@ -230,6 +230,8 @@ Les rapports de scan sont conservés et horodatés dans le dossier [`reports/`](
 | Inspection (scan initial) | [`reports/trivy-2026-11-30_1619.txt`](reports/trivy-2026-11-30_1619.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 1 | 3 |
 | Contribution (après l'import de VAmPI) | [`reports/trivy-2026-12-02_17-03-34.txt`](reports/trivy-2026-12-02_17-03-34.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
 | Contribution (scan de contrôle) | [`reports/trivy-2026-12-03_1213.txt`](reports/trivy-2026-12-03_1213.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
+| Collaboration (scan de contrôle) | [`reports/trivy-2026-12-07_1621.txt`](reports/trivy-2026-12-07_1621.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 0 |
+| Collaboration (image `vampi:phase3`) | [`reports/trivy-image-2026-12-07_1621.txt`](reports/trivy-image-2026-12-07_1621.txt) | 82 (1 C, 32 H, 35 M, 14 L) | 0 | non scanné |
 
 *C = CRITICAL, H = HIGH, M = MEDIUM, L = LOW*
 
@@ -237,6 +239,11 @@ La phase 2 comporte deux rapports : le premier a été produit juste après l'im
 
 Le secret détecté passe de 1 à 0 : le JWT d'exemple de `openapi3.yml` a été remplacé lors de l'import.
 Les 15 vulnérabilités des dépendances et les 3 mauvaises configurations du Dockerfile sont inchangées : elles seront traitées en phase 3 (Dockerfile durci) et en phase 4 (analyse des dépendances, SCA).
+
+En phase 3, le Dockerfile durci (SCRUM-15) corrige les 3 mauvaises configurations : utilisateur non-root (DS-0002), plus d'installation `apk` sans `--no-cache` (DS-0025), ajout d'un `HEALTHCHECK` (DS-0026).
+Les 15 vulnérabilités des dépendances sont inchangées : elles seront traitées en phase 4 par l'analyse des dépendances (SCA).
+Le scan de l'image, nouveau en phase 3, compte 82 vulnérabilités : 49 dans les paquets système Alpine (OpenSSL, Kerberos, BusyBox, zlib) et 33 dans les paquets Python. Ces 33 incluent une dépendance indirecte que le scan du dépôt ne voit pas (Werkzeug) et les outils de l'image de base (pip, setuptools, wheel).
+Scans réalisés avec Trivy 0.76.2 (image Docker `aquasec/trivy`, fixée par digest).
 
 ---
 
