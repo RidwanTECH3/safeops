@@ -71,7 +71,7 @@ vampi/
 │   └── VAmPI.postman_collection.json
 ├── requirements.txt        # Dépendances Python
 ├── Dockerfile
-└── docker-compose.yaml     # 2 instances : vampi-secure (5001) et vampi-vulnerable (5002)
+└── docker-compose.yml      # services vampi (5001) et vampi-vulnerable (5002, profil lab)
 ```
 
 | Composant | Rôle |
@@ -209,9 +209,73 @@ PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieu
 
 ## 7. Lancer l'application
 
-*Section à compléter lors de l'étape « Collaboration » (Docker / Docker Compose).*
+L'application se lance avec Docker Compose. Les commandes partent de la racine du dépôt.
 
-`SECRET_KEY` doit être définie avant tout lancement (voir [`.env.example`](.env.example)).
+### Prérequis
+
+- Docker Desktop (ou Docker Engine) avec Docker Compose v2 : `docker compose version` doit répondre.
+- Python 3, uniquement pour générer la clé secrète.
+
+### Configuration de `SECRET_KEY`
+
+Sans `SECRET_KEY`, Docker Compose refuse de démarrer. Les commandes ci-dessous génèrent une clé aléatoire avec la commande Python indiquée dans [`.env.example`](.env.example), puis copient ce modèle vers `vampi/.env` en y écrivant la clé, sans l'afficher.
+
+PowerShell (Windows) :
+
+```powershell
+$key = python -c "import secrets; print(secrets.token_hex(32))"
+(Get-Content .env.example) -replace '^SECRET_KEY=.*', "SECRET_KEY=$key" | Set-Content vampi/.env
+```
+
+Linux / macOS :
+
+```sh
+key=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+sed "s/^SECRET_KEY=.*/SECRET_KEY=$key/" .env.example > vampi/.env
+```
+
+`vampi/.env` n'est jamais commité (exclu par `.gitignore`) et n'entre pas dans l'image Docker (exclu par `vampi/.dockerignore`). Docker Compose le lit automatiquement quand il est lancé depuis `vampi/`.
+
+### Lancement
+
+```sh
+cd vampi
+docker compose up -d --build
+docker compose ps
+```
+
+Seul le service `vampi` démarre. Attendre que `docker compose ps` affiche l'état `healthy` (jusqu'à 30 secondes). L'API n'est publiée que sur la machine locale :
+
+- interface Swagger : http://127.0.0.1:5001/ui/
+- initialisation de la base, à faire au premier lancement : http://127.0.0.1:5001/createdb
+
+### Instance vulnérable de démonstration
+
+> Attention : cette instance lance VAmPI en mode vulnérable (`vulnerable=1`). À n'utiliser que pour les démonstrations, en local, jamais sur une machine accessible depuis un réseau.
+
+```sh
+docker compose --profile lab up -d
+```
+
+Elle est disponible sur http://127.0.0.1:5002 (base à initialiser avec http://127.0.0.1:5002/createdb), sur un réseau Docker séparé. Les limites de cette isolation sont décrites dans [SECURITY.md](SECURITY.md) (mécanisme 12).
+
+### Arrêt
+
+```sh
+docker compose --profile lab down
+```
+
+Cette commande arrête et supprime les deux conteneurs et leurs réseaux, que l'instance de démonstration ait été lancée ou non.
+
+### Variables d'environnement
+
+| Variable | Valeur dans `docker-compose.yml` | Rôle |
+|---|---|---|
+| `SECRET_KEY` | Lue dans `vampi/.env`, obligatoire | Clé de signature des JWT |
+| `vulnerable` | `0` pour `vampi`, `1` pour `vampi-vulnerable` | Active ou non les failles de VAmPI |
+| `tokentimetolive` | `3600` | Durée de validité d'un token JWT, en secondes |
+
+Lancée sans Compose (`docker run`), l'image garde les valeurs du Dockerfile : `vulnerable=1` et `tokentimetolive=60`.
 
 ---
 
