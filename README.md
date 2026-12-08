@@ -183,7 +183,7 @@ Classement selon l'OWASP API Security Top 10 (édition 2023).
 - Outils inutiles installés dans l'image de build (`bash`, `nano`, `g++`), sans `--no-cache` — confirmé par Trivy (`DS-0025`, HIGH).
 - Absence d'instruction `HEALTHCHECK` — relevé par Trivy (`DS-0026`, LOW).
 - `COPY . /vampi` : copie de tout le contexte de build.
-- Mode vulnérable activé par défaut (`ENV vulnerable=1`).
+- Mode vulnérable activé par défaut (`ENV vulnerable=1`). **Corrigé (SCRUM-23)** : l'image démarre désormais en `vulnerable=0` par défaut.
 
 ### Dépendances
 
