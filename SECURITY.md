@@ -81,7 +81,7 @@ Limites communes à tous ces hooks :
 
 - **But** : lancer l'application avec une configuration sûre par défaut, sans secret dans les fichiers versionnés.
 - **Méthode et outil** : Docker Compose. `SECRET_KEY` est obligatoire (`${SECRET_KEY:?...}`) : sans elle, Compose refuse de démarrer ; sa valeur vient de `vampi/.env`, jamais commité. Le service `vampi` tourne avec `vulnerable=0`. Son port n'est publié que sur `127.0.0.1:5001`, donc inaccessible depuis le réseau local. Toutes les capacités Linux du conteneur sont retirées (`cap_drop: ALL`), et `no-new-privileges` empêche un processus d'obtenir plus de droits.
-- **Limites** : `vulnerable=0` ne corrige pas tout : `/users/v1/_debug` (mots de passe en clair), `/createdb` sans authentification, le stockage des mots de passe en clair et les comptes par défaut restent présents. Le mode sécurisé par défaut vient du compose : l'image lancée seule (`docker run`) démarre avec `vulnerable=1`, valeur du Dockerfile.
+- **Limites** : `vulnerable=0` ne corrige pas tout : `/users/v1/_debug` (mots de passe en clair), `/createdb` sans authentification, le stockage des mots de passe en clair et les comptes par défaut restent présents.
 
 ### 12. Isolation réseau et profil `lab`
 

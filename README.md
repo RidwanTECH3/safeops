@@ -275,7 +275,7 @@ Cette commande arrête et supprime les deux conteneurs et leurs réseaux, que l'
 | `vulnerable` | `0` pour `vampi`, `1` pour `vampi-vulnerable` | Active ou non les failles de VAmPI |
 | `tokentimetolive` | `3600` | Durée de validité d'un token JWT, en secondes |
 
-Lancée sans Compose (`docker run`), l'image garde les valeurs du Dockerfile : `vulnerable=1` et `tokentimetolive=60`.
+Lancée sans Compose (`docker run`), l'image garde les valeurs du Dockerfile : `vulnerable=0` et `tokentimetolive=60`.
 
 ---
 

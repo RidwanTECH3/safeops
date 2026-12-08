@@ -14,7 +14,7 @@ COPY --from=builder /install /usr/local
 RUN pip uninstall -y pip setuptools wheel
 COPY . /vampi/
 RUN chown vampi:vampi database
-ENV vulnerable=1
+ENV vulnerable=0
 # tokentimetolive is a lifetime in seconds, not a secret (Hadolint matches "token")
 # hadolint ignore=DL3064
 ENV tokentimetolive=60
