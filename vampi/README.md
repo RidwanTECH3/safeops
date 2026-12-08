@@ -68,10 +68,7 @@ docker run -p 5000:5000 erev0s/vampi:latest
 [Note: if you run Docker on newer versions of the MacOS, use `-p 5001:5000` to avoid conflicting with the AirPlay Receiver service. Alternatively, you could disable the AirPlay Receiver service in your System Preferences -> Sharing settings.]
 
   #### Run it through Docker Compose
-`docker-compose` contains two instances, one instance with the secure configuration on port 5001 and another with insecure on port 5002:
-~~~~
-docker-compose up -d
-~~~~
+In this repository, follow section 7 of the [root README](../README.md#7-lancer-lapplication): a `SECRET_KEY` is required and the vulnerable instance only starts with the `lab` profile.
 
 ## Available Swagger UI :rocket:
 Visit the path `/ui` where you are running the API and a Swagger UI will be available to help you get started!
