@@ -1,0 +1,37 @@
+services:
+  vampi:
+    build: .
+    container_name: vampi
+    # Published on localhost only, not on the LAN
+    ports:
+      - "127.0.0.1:5001:5000"
+    environment:
+      # Fails at startup if missing; never hardcode it here
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set, see .env.example}
+      vulnerable: "0"
+      tokentimetolive: "3600"
+    networks: [app]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # Vulnerable demo instance, only started with: docker compose --profile lab up
+  vampi-vulnerable:
+    profiles: ["lab"]
+    build: .
+    container_name: vampi-vulnerable
+    ports:
+      - "127.0.0.1:5002:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set, see .env.example}
+      vulnerable: "1"
+      tokentimetolive: "3600"
+    # Separate network: vampi is not resolvable by name from here (limits documented in SECURITY.md)
+    networks: [lab]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+networks:
+  app:
+    driver: bridge
+  lab:
+    driver: bridge

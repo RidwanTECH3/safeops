@@ -54,7 +54,7 @@ Son comportement dépend de trois variables d'environnement :
 ## 3. Composants
 
 ```
-VAmPI/
+vampi/
 ├── app.py                  # Point d'entrée : lance le serveur (0.0.0.0:5000)
 ├── config.py               # Création de l'app, config BDD et clé secrète JWT
 ├── api_views/              # Contrôleurs (logique des routes)
@@ -71,7 +71,7 @@ VAmPI/
 │   └── VAmPI.postman_collection.json
 ├── requirements.txt        # Dépendances Python
 ├── Dockerfile
-└── docker-compose.yaml     # 2 instances : vampi-secure (5001) et vampi-vulnerable (5002)
+└── docker-compose.yml      # services vampi (5001) et vampi-vulnerable (5002, profil lab)
 ```
 
 | Composant | Rôle |
@@ -156,9 +156,11 @@ Constats relevés lors de l'inspection manuelle du code (avant tout scan automat
 
 ### Failles applicatives (mode `vulnerable=1`)
 
+Classement selon l'OWASP API Security Top 10 (édition 2023).
+
 | Faille | Localisation | Catégorie OWASP API Top 10 |
 |---|---|---|
-| Injection SQL (requête construite par f-string) | `models/user_model.py` → `get_user()` | API8 – Security Misconfiguration / Injection |
+| Injection SQL (requête construite par f-string) | `models/user_model.py` → `get_user()` | API8:2023 – Security Misconfiguration (Injection : API8:2019) |
 | Exposition des mots de passe en clair | `GET /users/v1/_debug` | API3 – Broken Object Property Level Authorization |
 | Inscription en tant qu'administrateur (*mass assignment*) | `POST /users/v1/register` | API3 – Broken Object Property Level Authorization |
 | Énumération des utilisateurs et des mots de passe | `POST /users/v1/login` | API2 – Broken Authentication |
@@ -181,7 +183,7 @@ Constats relevés lors de l'inspection manuelle du code (avant tout scan automat
 - Outils inutiles installés dans l'image de build (`bash`, `nano`, `g++`), sans `--no-cache` — confirmé par Trivy (`DS-0025`, HIGH).
 - Absence d'instruction `HEALTHCHECK` — relevé par Trivy (`DS-0026`, LOW).
 - `COPY . /vampi` : copie de tout le contexte de build.
-- Mode vulnérable activé par défaut (`ENV vulnerable=1`).
+- Mode vulnérable activé par défaut (`ENV vulnerable=1`). **Corrigé (SCRUM-23)** : l'image démarre désormais en `vulnerable=0` par défaut.
 
 ### Dépendances
 
@@ -207,9 +209,73 @@ PyJWT concentre l'essentiel du risque (13 vulnérabilités sur 15), dont plusieu
 
 ## 7. Lancer l'application
 
-*Section à compléter lors de l'étape « Collaboration » (Docker / Docker Compose).*
+L'application se lance avec Docker Compose. Les commandes partent de la racine du dépôt.
 
-`SECRET_KEY` doit être définie avant tout lancement (voir [`.env.example`](.env.example)).
+### Prérequis
+
+- Docker Desktop (ou Docker Engine) avec Docker Compose v2 : `docker compose version` doit répondre.
+- Python 3, uniquement pour générer la clé secrète.
+
+### Configuration de `SECRET_KEY`
+
+Sans `SECRET_KEY`, Docker Compose refuse de démarrer. Les commandes ci-dessous génèrent une clé aléatoire avec la commande Python indiquée dans [`.env.example`](.env.example), puis copient ce modèle vers `vampi/.env` en y écrivant la clé, sans l'afficher.
+
+PowerShell (Windows) :
+
+```powershell
+$key = python -c "import secrets; print(secrets.token_hex(32))"
+(Get-Content .env.example) -replace '^SECRET_KEY=.*', "SECRET_KEY=$key" | Set-Content vampi/.env
+```
+
+Linux / macOS :
+
+```sh
+key=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+sed "s/^SECRET_KEY=.*/SECRET_KEY=$key/" .env.example > vampi/.env
+```
+
+`vampi/.env` n'est jamais commité (exclu par `.gitignore`) et n'entre pas dans l'image Docker (exclu par `vampi/.dockerignore`). Docker Compose le lit automatiquement quand il est lancé depuis `vampi/`.
+
+### Lancement
+
+```sh
+cd vampi
+docker compose up -d --build
+docker compose ps
+```
+
+Seul le service `vampi` démarre. Attendre que `docker compose ps` affiche l'état `healthy` (jusqu'à 30 secondes). L'API n'est publiée que sur la machine locale :
+
+- interface Swagger : http://127.0.0.1:5001/ui/
+- initialisation de la base, à faire au premier lancement : http://127.0.0.1:5001/createdb
+
+### Instance vulnérable de démonstration
+
+> Attention : cette instance lance VAmPI en mode vulnérable (`vulnerable=1`). À n'utiliser que pour les démonstrations, en local, jamais sur une machine accessible depuis un réseau.
+
+```sh
+docker compose --profile lab up -d
+```
+
+Elle est disponible sur http://127.0.0.1:5002 (base à initialiser avec http://127.0.0.1:5002/createdb), sur un réseau Docker séparé. Les limites de cette isolation sont décrites dans [SECURITY.md](SECURITY.md) (mécanisme 12).
+
+### Arrêt
+
+```sh
+docker compose --profile lab down
+```
+
+Cette commande arrête et supprime les deux conteneurs et leurs réseaux, que l'instance de démonstration ait été lancée ou non.
+
+### Variables d'environnement
+
+| Variable | Valeur dans `docker-compose.yml` | Rôle |
+|---|---|---|
+| `SECRET_KEY` | Lue dans `vampi/.env`, obligatoire | Clé de signature des JWT |
+| `vulnerable` | `0` pour `vampi`, `1` pour `vampi-vulnerable` | Active ou non les failles de VAmPI |
+| `tokentimetolive` | `3600` | Durée de validité d'un token JWT, en secondes |
+
+Lancée sans Compose (`docker run`), l'image garde les valeurs du Dockerfile : `vulnerable=0` et `tokentimetolive=60`.
 
 ---
 
@@ -228,6 +294,9 @@ Les rapports de scan sont conservés et horodatés dans le dossier [`reports/`](
 | Inspection (scan initial) | [`reports/trivy-2026-11-30_1619.txt`](reports/trivy-2026-11-30_1619.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 1 | 3 |
 | Contribution (après l'import de VAmPI) | [`reports/trivy-2026-12-02_17-03-34.txt`](reports/trivy-2026-12-02_17-03-34.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
 | Contribution (scan de contrôle) | [`reports/trivy-2026-12-03_1213.txt`](reports/trivy-2026-12-03_1213.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 3 |
+| Collaboration (scan de contrôle) | [`reports/trivy-2026-12-07_1621.txt`](reports/trivy-2026-12-07_1621.txt) | 15 (1 C, 6 H, 6 M, 2 L) | 0 | 0 |
+| Collaboration (image `vampi:phase3`) | [`reports/trivy-image-2026-12-07_1621.txt`](reports/trivy-image-2026-12-07_1621.txt) | 82 (1 C, 32 H, 35 M, 14 L) | 0 | non scanné |
+| Collaboration (image après durcissement, SCRUM-53) | [`reports/trivy-image-2026-12-07_1702.txt`](reports/trivy-image-2026-12-07_1702.txt) | 23 (1 C, 7 H, 13 M, 2 L) | 0 | non scanné |
 
 *C = CRITICAL, H = HIGH, M = MEDIUM, L = LOW*
 
@@ -235,6 +304,12 @@ La phase 2 comporte deux rapports : le premier a été produit juste après l'im
 
 Le secret détecté passe de 1 à 0 : le JWT d'exemple de `openapi3.yml` a été remplacé lors de l'import.
 Les 15 vulnérabilités des dépendances et les 3 mauvaises configurations du Dockerfile sont inchangées : elles seront traitées en phase 3 (Dockerfile durci) et en phase 4 (analyse des dépendances, SCA).
+
+En phase 3, le Dockerfile durci (SCRUM-15) corrige les 3 mauvaises configurations : utilisateur non-root (DS-0002), plus d'installation `apk` sans `--no-cache` (DS-0025), ajout d'un `HEALTHCHECK` (DS-0026).
+Les 15 vulnérabilités des dépendances sont inchangées : elles seront traitées en phase 4 par l'analyse des dépendances (SCA).
+Le scan de l'image, nouveau en phase 3, compte 82 vulnérabilités : 49 dans les paquets système Alpine (OpenSSL, Kerberos, BusyBox, zlib) et 33 dans les paquets Python. Ces 33 incluent une dépendance indirecte que le scan du dépôt ne voit pas (Werkzeug) et les outils de l'image de base (pip, setuptools, wheel).
+Après durcissement de l'image (SCRUM-53 : image de base fixée par digest, `apk upgrade`, suppression de pip, setuptools et wheel), le scan de l'image passe de 82 à 23 vulnérabilités : 0 dans les paquets Alpine, et les 23 restantes concernent Flask, PyJWT et Werkzeug, traitées en phase 4 par la SCA.
+Scans du 07/12 à 16:21 réalisés avec Trivy 0.76.2 (image Docker `aquasec/trivy`, fixée par digest).
 
 ---
 

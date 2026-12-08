@@ -1,4 +1,17 @@
+# Build, docs and tooling files: not needed in the image
 Dockerfile
 .dockerignore
+.gitignore
 README.md
-docker-compose.yaml
+docker-compose*
+openapi_specs/*.postman_collection.json
+
+# Secrets and local state, at any depth
+**/.env*
+**/*.pem
+**/*.key
+**/*.db
+**/*.sqlite*
+**/__pycache__
+**/*.pyc
+**/*.log
