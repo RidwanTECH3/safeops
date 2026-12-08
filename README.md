@@ -245,7 +245,7 @@ En phase 3, le Dockerfile durci (SCRUM-15) corrige les 3 mauvaises configuration
 Les 15 vulnérabilités des dépendances sont inchangées : elles seront traitées en phase 4 par l'analyse des dépendances (SCA).
 Le scan de l'image, nouveau en phase 3, compte 82 vulnérabilités : 49 dans les paquets système Alpine (OpenSSL, Kerberos, BusyBox, zlib) et 33 dans les paquets Python. Ces 33 incluent une dépendance indirecte que le scan du dépôt ne voit pas (Werkzeug) et les outils de l'image de base (pip, setuptools, wheel).
 Après durcissement de l'image (SCRUM-53 : image de base fixée par digest, `apk upgrade`, suppression de pip, setuptools et wheel), le scan de l'image passe de 82 à 23 vulnérabilités : 0 dans les paquets Alpine, et les 23 restantes concernent Flask, PyJWT et Werkzeug, traitées en phase 4 par la SCA.
-Scans réalisés avec Trivy 0.76.2 (image Docker `aquasec/trivy`, fixée par digest).
+Scans du 07/12 à 16:21 réalisés avec Trivy 0.76.2 (image Docker `aquasec/trivy`, fixée par digest).
 
 ---
 
