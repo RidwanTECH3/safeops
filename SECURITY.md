@@ -4,7 +4,7 @@
 
 L'application reprise, VAmPI (dans `vampi/`), est une API Flask **volontairement vulnérable**. Notre test d'intrusion y a confirmé notamment : exposition des mots de passe en clair via `/users/v1/_debug`, élévation de privilèges à l'inscription (*mass assignment*), injection SQL, secret JWT faible codé en dur, accès aux données d'autres utilisateurs (BOLA) et énumération des comptes.
 Le détail des failles et de leur exploitation est dans [docs/pentest-vampi.md](docs/pentest-vampi.md).
-Un re-test a été effectué après la mise en place des mécanismes ci-dessous (bascule `vulnerable=0` par défaut, `SECRET_KEY` par variable d'environnement, durcissement Docker) : 5 des 7 failles d'origine sont corrigées, mais ce re-test a mis en évidence une divulgation critique de la trace d'exécution (mode debug Flask toujours actif, indépendant du drapeau `vulnerable`) et un déni de service persistant. Détails dans [docs/pentest-vampi-post-durcissement.md](docs/pentest-vampi-post-durcissement.md).
+Un re-test a été effectué après la mise en place des mécanismes ci-dessous (bascule `vulnerable=0` par défaut, `SECRET_KEY` par variable d'environnement, durcissement Docker) : 6 des 7 failles d'origine sont corrigées (V1, `/users/v1/_debug`, reste présente), mais ce re-test a mis en évidence une divulgation critique de la trace d'exécution (mode debug Flask toujours actif, indépendant du drapeau `vulnerable`) et un déni de service persistant. Détails dans [docs/pentest-vampi-post-durcissement.md](docs/pentest-vampi-post-durcissement.md).
 Notre objectif n'est pas de réécrire l'application, mais d'empêcher que du code non vérifié atteigne `main`. Ce document décrit les mécanismes en place pour cela.
 
 ## Mécanismes de sécurité
