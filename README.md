@@ -154,6 +154,8 @@ L'API expose **14 routes** sur le port `5000` (Swagger UI disponible sur `/ui`).
 
 Constats relevés lors de l'inspection manuelle du code (avant tout scan automatisé).
 
+> Le détail des tests dynamiques (preuves de concept) est dans [`docs/pentest-vampi.md`](docs/pentest-vampi.md) (instance `vulnerable=1`) et son re-test après durcissement, [`docs/pentest-vampi-post-durcissement.md`](docs/pentest-vampi-post-durcissement.md) (instance `vulnerable=0`, telle que lancée en section 7).
+
 ### Failles applicatives (mode `vulnerable=1`)
 
 Classement selon l'OWASP API Security Top 10 (édition 2023).
@@ -310,6 +312,8 @@ Les 15 vulnérabilités des dépendances sont inchangées : elles seront traité
 Le scan de l'image, nouveau en phase 3, compte 82 vulnérabilités : 49 dans les paquets système Alpine (OpenSSL, Kerberos, BusyBox, zlib) et 33 dans les paquets Python. Ces 33 incluent une dépendance indirecte que le scan du dépôt ne voit pas (Werkzeug) et les outils de l'image de base (pip, setuptools, wheel).
 Après durcissement de l'image (SCRUM-53 : image de base fixée par digest, `apk upgrade`, suppression de pip, setuptools et wheel), le scan de l'image passe de 82 à 23 vulnérabilités : 0 dans les paquets Alpine, et les 23 restantes concernent Flask, PyJWT et Werkzeug, traitées en phase 4 par la SCA.
 Scans du 07/12 à 16:21 réalisés avec Trivy 0.76.2 (image Docker `aquasec/trivy`, fixée par digest).
+
+Un re-test d'intrusion de l'instance durcie (`vulnerable=0`, port 5001) a été effectué le 09/12 ([`docs/pentest-vampi-post-durcissement.md`](docs/pentest-vampi-post-durcissement.md)) : 6 des 7 vulnérabilités du rapport initial sont corrigées (V1, `/_debug`, reste présente), mais la combinaison du mode debug Flask (`debug=True`, non désactivé par `vulnerable=0`) et de la route `/createdb` non authentifiée permet de faire fuiter la trace d'exécution complète de l'application, et un déni de service par expression régulière reste exploitable dans la configuration « sécurisée ». Un scan Trivy de l'image construite avec le cache Docker du 07/12 relève 33 vulnérabilités (1 C, 10 H, 19 M, 3 L) : les 10 de plus viennent de `sqlite-libs`, dont la couche `apk upgrade` est restée figée par le cache ; un build sans cache retrouve les 23 vulnérabilités du 07/12 (1 C, 7 H, 13 M, 2 L).
 
 ---
 
