@@ -110,7 +110,7 @@ Limites communes à tous ces hooks :
 - **Méthode et outil** : deux workflows GitHub Actions, décrits dans [docs/ci-cd-architecture.md](docs/ci-cd-architecture.md). `sec_ci.yml` tourne sur chaque Pull Request vers `develop` ou `main` : détection de secrets, analyse statique, analyse des dépendances, construction et scan de l'image. `sec_cd.yml` tourne sur chaque push vers `main` : il rejoue `sec_ci`, puis publie l'image scannée, produit son SBOM, la signe et vérifie la signature. La publication n'a lieu que sur le dépôt privé. Le jeton `GITHUB_TOKEN` n'a aucun droit par défaut (`permissions: {}`) : chaque job déclare seulement ce qu'il utilise. Les actions sont épinglées par SHA de commit, et le dépôt privé refuse toute action non épinglée (réglage « Require actions to be pinned to a full-length commit SHA »). `actions/checkout` ne conserve pas le jeton (`persist-credentials: false`). Les jobs tournent sur des runners GitHub éphémères (`ubuntu-24.04`), avec une durée maximale par job et une exécution à la fois par branche. Les fichiers sont validés avec actionlint (v1.7.12, image Docker fixée par digest, shellcheck inclus). Le job `secrets` est implémenté (SCRUM-25) : détection de secrets avec Gitleaks v8.24.2 (binaire épinglé et vérifié par checksum), scan de l'historique complet, rapport SARIF horodaté publié en artefact même en cas d'alerte, et échec du job si un secret est détecté.
 - **Limites** :
   - état actuel : la construction et la publication de l'image sur GHCR (SCRUM-18), la détection de secrets (Gitleaks, SCRUM-25) et le scan de l'image (Trivy, SCRUM-30) sont implémentés ; la détection de secrets et le scan de l'image sont effectifs et font échouer la Pull Request s'ils trouvent un problème. Les autres jobs restent des étapes provisoires qui réussissent toujours ; leurs outils sont ajoutés par les tickets SCRUM-26 à SCRUM-32 ;
-  - le scan de l'image bloque sur les failles CRITICAL et HIGH qui ont un correctif (`--ignore-unfixed`), et échoue donc tant que les dépendances vulnérables (PyJWT, Flask, Werkzeug) ne sont pas mises à jour (SCRUM-29) ; ce seuil doit être aligné avec la section « Stratégie de seuils » (SCRUM-19) ;
+  - le scan de l'image bloque sur les failles CRITICAL et HIGH qui ont un correctif (`--ignore-unfixed`), et échoue donc tant que les dépendances vulnérables (PyJWT, Flask, Werkzeug) ne sont pas mises à jour (SCRUM-29) ; ce seuil est celui de la section « Stratégie de seuils » (SCRUM-19) ;
   - sur le dépôt privé, la protection de branche n'est pas encore activée : un merge reste possible même si le pipeline échoue (voir la limite du mécanisme 8) ;
   - les workflows tournent aussi sur le dépôt Epitech, où le miroir pousse `main`, sans publication ; les réglages d'Actions de ce dépôt (actions autorisées, épinglage obligatoire) ne sont pas maîtrisés par le groupe.
 
@@ -147,4 +147,86 @@ Règle : DL3064 (Hadolint), « Potentially sensitive data should not be used in 
 
 ## Stratégie de seuils
 
-À définir en phase 4.
+Principe : un contrôle ne bloque que ce qui est **grave et corrigeable** ; tout le reste est **signalé** dans les rapports et les métriques (résumé du job GitHub, SCRUM-28), sans faire échouer le pipeline. Les options exactes de chaque outil sont dans [docs/ci-cd-architecture.md](docs/ci-cd-architecture.md), section « Seuils à appliquer par job ».
+
+| Contrôle | Outil | Bloquant | Signalé seulement |
+|---|---|---|---|
+| pre-commit | hooks pre-commit + Gitleaks | secret détecté, YAML/JSON invalide, commit sur `main` ou `develop` | - |
+| Secrets CI | Gitleaks | tout secret détecté | - |
+| SAST CI | Semgrep | sévérité `ERROR` | `WARNING`, `INFO` |
+| SCA CI | Trivy (`trivy fs`) | `CRITICAL` et `HIGH` avec correctif disponible | `MEDIUM`, `LOW`, et toute vulnérabilité sans correctif |
+| Scan d'image CI/CD | Trivy (`trivy image`) | `CRITICAL` et `HIGH` avec correctif disponible | `MEDIUM`, `LOW`, et toute vulnérabilité sans correctif |
+| Signature CD | Cosign | échec de la signature ou de la vérification | - |
+
+Les autres hooks pre-commit (mécanismes 4 à 6) refusent aussi le commit ; ils portent sur la qualité des fichiers, pas sur un niveau de sévérité.
+
+### Justifications
+
+- **Un secret est toujours bloquant, quelle que soit sa nature** : dès qu'il est poussé, il est dans l'historique et, par le miroir (mécanisme 13), sur le dépôt Epitech ; il doit être considéré comme compromis et révoqué. Il n'existe pas de secret « peu grave ».
+- **pre-commit est contournable** (`git commit --no-verify`, hooks non installés) : il évite les erreurs, mais la vraie barrière est la CI, qu'un développeur ne peut pas désactiver.
+- **On ne bloque que ce qui est grave et corrigeable** : `CRITICAL` et `HIGH` correspondent en général à un score CVSS de 7 ou plus. Une vulnérabilité sans correctif publié ne peut pas être corrigée par une montée de version : la bloquer arrêterait toutes les PR sans solution possible, et pousserait l'équipe à contourner ou désactiver le contrôle.
+- **`MEDIUM` et `LOW` restent visibles** : elles figurent dans les rapports horodatés et les métriques, et sont corrigées avec les montées de version, sans arrêter le travail.
+- **Même seuil pour la SCA et le scan d'image** : le scan d'image voit en plus les dépendances indirectes (Werkzeug, absente de `requirements.txt`) et les paquets Alpine, invisibles pour la SCA.
+- **Semgrep `ERROR`** : c'est le niveau le plus élevé des règles Semgrep ; `WARNING` et `INFO` regroupent des constats plus dépendants du contexte (mauvaises pratiques, points à vérifier), où les faux positifs sont plus fréquents.
+
+### Réponses aux questions du sujet
+
+1. **Quels niveaux de sévérité font échouer le pipeline ?** Tout secret ; Semgrep `ERROR` ; Trivy `CRITICAL` et `HIGH` avec correctif disponible ; tout échec de signature ou de vérification Cosign.
+2. **Quels mécanismes sont bloquants ?** Les trois niveaux : pre-commit bloque le commit en local (contournable, donc filet de sécurité) ; les gates CI font échouer la PR ; les gates CD empêchent la livraison (`publish` dépend de tous les contrôles de `sec_ci`, et une signature non vérifiée fait échouer la livraison). Limite : tant que la protection de branche n'est pas activée sur le dépôt privé (SCRUM-57), un merge reste techniquement possible malgré un échec (mécanisme 8).
+3. **Quelle tolérance aux faux positifs ?** Aucun faux positif n'est toléré sans trace : chacun est soit corrigé dans le code, soit déclaré comme exception justifiée (voir ci-dessous). Un gate qui échoue doit toujours signaler un vrai problème, sinon l'équipe apprend à l'ignorer.
+4. **Comment les gérer sans baisser les seuils globaux ?** Par des exceptions ciblées sur un identifiant précis (CVE, règle, empreinte de secret), jamais en baissant un niveau de sévérité, en désactivant une règle entière ou un job, ni avec `continue-on-error`, `|| true` ou `--no-verify`.
+5. **Quelles vulnérabilités sont acceptables, et pourquoi ?** Celles qui ne s'appliquent pas à notre contexte d'exécution, et les failles volontaires de l'instance de démonstration, encadrées et inscrites dans la dette. Détail dans « Vulnérabilités acceptables et non acceptables ».
+
+### Gestion des faux positifs
+
+- **Un fichier par outil** : `gitleaks.toml` (Gitleaks, SCRUM-25), `.semgrepignore` (Semgrep, SCRUM-26), `.trivyignore` (Trivy, SCRUM-19).
+- **Chaque exception indique** : l'identifiant exact, la raison, l'auteur, la date et une date d'expiration. Trivy relit cette date (`exp:AAAA-MM-JJ`) : une fois passée, l'exception ne s'applique plus et le gate signale à nouveau la vulnérabilité, ce qui force une nouvelle revue. Gitleaks et Semgrep n'ont pas d'expiration native : la date est écrite en commentaire et vérifiée à chaque fin de phase.
+- **Ajout uniquement par Pull Request relue** : une exception est une décision de risque, elle suit la même revue que le code.
+- **On ne baisse jamais un seuil global** pour faire passer un résultat.
+
+### Vulnérabilités acceptables et non acceptables
+
+Analyse du scan d'image du 07/12 ([`reports/trivy-image-2026-12-07_1702.txt`](reports/trivy-image-2026-12-07_1702.txt), 23 vulnérabilités), vérifiée dans les avis officiels publiés par le projet Werkzeug (GitHub Security Advisories de `pallets/werkzeug`).
+
+**Acceptables :**
+
+- **CVE Werkzeug qui ne concernent que Windows** : l'image tourne sous Linux (Alpine) ; elles sont déclarées dans `.trivyignore`, avec une expiration au 2027-03-10.
+
+  | CVE | Avis | Sévérité | Condition d'exploitation (avis officiel) |
+  |---|---|---|---|
+  | CVE-2024-49766 | GHSA-f9vj-2wh5-fj8j | MEDIUM | Python < 3.11 sous Windows (l'image utilise Python 3.11 sous Linux) |
+  | CVE-2025-66221 | GHSA-hgf8-39gv-g3f2 | MEDIUM | application exécutée sous Windows |
+  | CVE-2026-21860 | GHSA-87hc-h4r5-73f7 | MEDIUM | application exécutée sous Windows |
+  | CVE-2026-27199 | GHSA-29vq-49wr-vm6x | MEDIUM | application exécutée sous Windows |
+  | CVE-2026-102598 | GHSA-g6x2-hccm-hh4m | MEDIUM | application exécutée sous Windows, sur NTFS |
+
+- **Failles volontaires du mode lab de VAmPI** (`vulnerable=1`) : désactivé par défaut, lancé seulement avec le profil `lab`, publié sur `127.0.0.1` et sur un réseau séparé (mécanisme 12, avec ses limites). Inscrites dans la dette de sécurité (D1).
+- **Failles restantes de l'instance par défaut** (`vulnerable=0` : `/users/v1/_debug`, `/createdb`, ReDoS sur la mise à jour d'email) : acceptées temporairement, car les corriger demande de modifier le code de l'application, que le sujet interdit de réécrire ; l'exposition est limitée à `127.0.0.1`, sans déploiement en ligne (dette D8).
+
+**Applicables mais non bloquantes :** CVE-2023-46136 (GHSA-hrfv-mqp8-q5rw) et CVE-2024-49767 (GHSA-q34m-jh98-gwm2), Werkzeug, `MEDIUM` : deux dénis de service sur le traitement des formulaires `multipart/form-data`, qui s'appliquent aussi sous Linux. Elles sont signalées, ne bloquent pas, et sont corrigées par la montée de version de SCRUM-29 (dette D5).
+
+**Non acceptable :** CVE-2024-34069 (GHSA-2g68-c3qc-8985), Werkzeug, `HIGH` : exécution de code via le débogueur Werkzeug, actif car `vampi/app.py` lance l'application avec `debug=True`. À corriger dans SCRUM-29. La montée de Werkzeug en 3.0.3 ou plus corrige la CVE, mais le débogueur reste exposé tant que `debug=True` est conservé (re-test, R1). De même, toutes les vulnérabilités `CRITICAL` et `HIGH` de PyJWT et Flask sont à corriger (dette D2 à D4).
+
+### État actuel
+
+- Avec ces seuils, l'état du 07/12 **échouerait** :
+  - SCA : 7 vulnérabilités bloquantes (1 `CRITICAL` et 6 `HIGH` : PyJWT 6, Flask 1) ;
+  - scan d'image : 8 vulnérabilités bloquantes (1 `CRITICAL` et 7 `HIGH` : PyJWT 6, Flask 1, Werkzeug 1).
+
+  Toutes ont un correctif publié ; leur correction est prévue dans SCRUM-29.
+- **Activation des seuils** : seul le job `secrets` applique déjà son seuil (tout secret bloque). Les seuils de `sast`, `sca` et `image-scan` seront activés dans les jobs par Louka (SCRUM-26, SCRUM-27) et Adrien (SCRUM-30) une fois SCRUM-29 terminé, pour ne pas bloquer `develop` entre-temps. Ceux de `sign` et `verify` sont activés avec SCRUM-32.
+
+## Dette de sécurité
+
+Registre des vulnérabilités connues, non corrigées à ce jour et acceptées temporairement ou en attente de correction. Chaque ligne est revue à sa date de revue, et en tout cas avant la release `v1.0-automation`.
+
+| ID | CVE ou règle | Composant | Risque | Raison du blocage | Décision | Date de revue |
+|---|---|---|---|---|---|---|
+| D1 | Failles volontaires de VAmPI en mode `vulnerable=1` (injection SQL, inscription en administrateur, BOLA, énumération des comptes ; voir [docs/pentest-vampi.md](docs/pentest-vampi.md)) | service `vampi-vulnerable` (profil `lab`) | compromission de l'instance de démonstration si elle est exposée | ces failles sont la raison d'être de VAmPI ; les supprimer reviendrait à réécrire l'application, ce que le sujet exclut | acceptée : désactivée par défaut, profil `lab`, `127.0.0.1`, réseau séparé (mécanisme 12) | 2027-01-10 |
+| D2 | CVE-2026-102268 (`CRITICAL`), CVE-2026-102267, CVE-2026-102271, CVE-2026-32597, CVE-2026-48526, GHSA-pxh4-856f-4h89 (`HIGH`) | PyJWT 2.6.0 | contournement de l'authentification JWT | aucun blocage connu : correction pas encore faite | à corriger dans SCRUM-29 (PyJWT 2.15.0 corrige toutes les CVE relevées) | 2027-01-10 |
+| D3 | CVE-2023-30861 (`HIGH`) | Flask 2.2.2 | divulgation du cookie de session | aucun blocage connu : 2.2.5 corrige la CVE et reste en 2.x | à corriger dans SCRUM-29 | 2027-01-10 |
+| D4 | CVE-2024-34069 (`HIGH`) | Werkzeug 2.2.3 et `debug=True` (`vampi/app.py`) | exécution de code via le débogueur | la montée de version seule ne suffit pas : `debug=True` doit aussi être traité | à corriger dans SCRUM-29 | 2027-01-10 |
+| D5 | CVE-2023-46136, CVE-2024-49767 (`MEDIUM`) | Werkzeug 2.2.3 | déni de service sur les formulaires multipart | non bloquantes (`MEDIUM`) | signalées ; corrigées par la montée de version de SCRUM-29 | 2027-01-10 |
+| D6 | CVE-2026-101917, CVE-2026-101918, CVE-2026-102269, CVE-2026-102270, CVE-2026-102275, CVE-2026-48522 (`MEDIUM`), CVE-2026-48524 (`LOW`) | PyJWT 2.6.0 | déni de service, contournement de révocation, SSRF | non bloquantes (`MEDIUM`, `LOW`) | signalées ; corrigées par la montée en PyJWT 2.15.0 de SCRUM-29 | 2027-01-10 |
+| D7 | CVE-2026-27205 (`LOW`) | Flask 2.2.2 | divulgation d'informations via le cache | corrigée seulement en 3.1.3 : Flask 3.x peut être incompatible avec Connexion 2.x (à vérifier dans SCRUM-29) | signalée ; montée en 3.x à évaluer dans SCRUM-29 | 2027-01-10 |
+| D8 | Failles restantes en mode `vulnerable=0` : `GET /users/v1/_debug` (mots de passe en clair), `GET /createdb` sans authentification (R2), déni de service par expression régulière sur `PUT /users/v1/{username}/email` (R3) ; voir [docs/pentest-vampi-post-durcissement.md](docs/pentest-vampi-post-durcissement.md) | service `vampi` (instance par défaut) | fuite des mots de passe, réinitialisation de la base, indisponibilité de l'API | la correction demande de modifier le code de l'application, que le sujet interdit de réécrire | acceptée temporairement : exposition limitée à `127.0.0.1`, pas de déploiement en ligne ; correction possible plus tard si le temps le permet | 2027-01-10 |

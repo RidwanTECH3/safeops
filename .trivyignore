@@ -1,14 +1,29 @@
-# Vulnerabilities accepted by the image scan (sec_ci.yml, job image-scan, SCRUM-30).
+# .trivyignore - exceptions Trivy (SCA et scan d'image), SCRUM-19
 #
-# Rules for every entry:
-#   - a comment line just above it: why the vulnerability is accepted, and the Jira ticket
-#     that tracks the real fix;
-#   - an expiry date (exp:YYYY-MM-DD, at most a few weeks away) so that nothing stays ignored forever;
-#   - a CVE is accepted only if it cannot be exploited in this image, never because it blocks the pipeline.
+# Regle : une exception n'est ajoutee que pour un identifiant precis, par une
+# Pull Request relue, avec la raison, l'auteur, la date et une expiration
+# (exp:AAAA-MM-JJ). Apres cette date, Trivy signale a nouveau la vulnerabilite,
+# ce qui force une nouvelle revue. On ne baisse jamais un seuil global pour
+# faire passer un resultat. Strategie complete : SECURITY.md, section
+# "Strategie de seuils".
 #
-# Example:
-#   # CVE-2000-0000: only reachable through <feature>, which VAmPI does not use (SCRUM-NN)
-#   CVE-2000-0000 exp:2027-01-31
-#
-# Nothing is ignored yet. The vulnerabilities reported today are in application dependencies
-# (PyJWT, Flask, Werkzeug) and all have a fix: they are corrected in SCRUM-29, not ignored.
+# Utilisation : trivy fs|image --ignorefile .trivyignore ...
+
+# Werkzeug : CVE qui ne concernent que Windows. L'image VAmPI tourne sous Linux
+# (Alpine, Python 3.11). Verifiees dans les avis officiels de pallets/werkzeug.
+# Auteur : Ridwan Abdoulkader Houmed - ajoutees le 2026-12-10 - expiration 2027-03-10.
+
+# GHSA-f9vj-2wh5-fj8j : safe_join non sur sous Windows avec Python < 3.11 (chemins UNC).
+CVE-2024-49766 exp:2027-03-10
+
+# GHSA-hgf8-39gv-g3f2 : safe_join accepte les noms de peripheriques Windows (CON, AUX...).
+CVE-2025-66221 exp:2027-03-10
+
+# GHSA-87hc-h4r5-73f7 : noms de peripheriques Windows avec extensions composees.
+CVE-2026-21860 exp:2027-03-10
+
+# GHSA-29vq-49wr-vm6x : noms de peripheriques Windows precedes d'autres segments de chemin.
+CVE-2026-27199 exp:2027-03-10
+
+# GHSA-g6x2-hccm-hh4m : noms de peripheriques Windows avec marqueur ADS vide, sur NTFS.
+CVE-2026-102598 exp:2027-03-10
