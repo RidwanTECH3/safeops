@@ -104,6 +104,16 @@ Limites communes à tous ces hooks :
   - la protection de branche n'est pas encore activée sur le dépôt privé (offre GitHub en attente) : la limite du mécanisme 8 reste valable ;
   - si l'autorisation SSO de la clé est retirée par l'organisation Epitech, le miroir échoue.
 
+### 14. Pipeline de sécurité CI/CD (`sec_ci.yml`, `sec_cd.yml`)
+
+- **But** : rejouer côté serveur, sur chaque Pull Request et avant chaque publication, des contrôles qu'un développeur ne peut pas désactiver (contrairement aux hooks pre-commit), et ne publier une image que si tous ces contrôles ont réussi.
+- **Méthode et outil** : deux workflows GitHub Actions, décrits dans [docs/ci-cd-architecture.md](docs/ci-cd-architecture.md). `sec_ci.yml` tourne sur chaque Pull Request vers `develop` ou `main` : détection de secrets, analyse statique, analyse des dépendances, construction et scan de l'image. `sec_cd.yml` tourne sur chaque push vers `main` : il rejoue `sec_ci`, puis publie l'image scannée, produit son SBOM, la signe et vérifie la signature. La publication n'a lieu que sur le dépôt privé. Le jeton `GITHUB_TOKEN` n'a aucun droit par défaut (`permissions: {}`) : chaque job déclare seulement ce qu'il utilise. Les actions sont épinglées par SHA de commit, et le dépôt privé refuse toute action non épinglée (réglage « Require actions to be pinned to a full-length commit SHA »). `actions/checkout` ne conserve pas le jeton (`persist-credentials: false`). Les jobs tournent sur des runners GitHub éphémères (`ubuntu-24.04`), avec une durée maximale par job et une exécution à la fois par branche. Les fichiers sont validés avec actionlint (v1.7.12, image Docker fixée par digest, shellcheck inclus).
+- **Limites** :
+  - état actuel : architecture seulement (SCRUM-17). Chaque job est une étape provisoire qui réussit toujours ; aucun contrôle n'est encore effectif. Les outils sont ajoutés par les tickets SCRUM-18 et SCRUM-25 à SCRUM-32 ;
+  - les seuils de blocage ne sont pas encore définis (SCRUM-19, section « Stratégie de seuils ») ;
+  - sur le dépôt privé, la protection de branche n'est pas encore activée : un merge reste possible même si le pipeline échoue (voir la limite du mécanisme 8) ;
+  - les workflows tournent aussi sur le dépôt Epitech, où le miroir pousse `main`, sans publication ; les réglages d'Actions de ce dépôt (actions autorisées, épinglage obligatoire) ne sont pas maîtrisés par le groupe.
+
 ## Exceptions et faux positifs
 
 VAmPI a été importé depuis le commit upstream `f16052d`. Au premier passage de `pre-commit run` sur les fichiers préparés pour l'import, trois hooks ont échoué : `gitleaks`, `end-of-file-fixer` et `trailing-whitespace`. Après les corrections ci-dessous, tous les hooks applicables sont passés lors d'un second lancement.

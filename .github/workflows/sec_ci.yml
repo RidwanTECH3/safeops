@@ -1,0 +1,102 @@
+name: sec_ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+  # Called by sec_cd so that main is checked again in the same run before publishing
+  workflow_call:
+  workflow_dispatch:
+
+# No default permission: each job declares only what it needs
+permissions: {}
+
+# Group name is hardcoded: when called, github.workflow would be the caller's name
+concurrency:
+  group: sec_ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secrets:
+    name: Secret detection (SCRUM-25)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-25"
+
+  sast:
+    name: Static analysis (SCRUM-26)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Cache: pip cache of the analysis tool, keyed on its pinned version
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-26"
+
+  sca:
+    name: Dependency analysis (SCRUM-27)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Cache: pip cache keyed on vampi/requirements.txt, plus the scanner vulnerability database
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-27"
+
+  build-image:
+    name: Build image (SCRUM-18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Cache: Docker layer cache (BuildKit, GitHub Actions cache backend)
+      # Output: the image saved as a tar and uploaded as an artifact for image-scan and sec_cd publish
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-18"
+
+  image-scan:
+    name: Image scan (SCRUM-30)
+    needs: build-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # Input: the image artifact from build-image, scanned without rebuilding it
+      # Cache: scanner vulnerability database
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-30"
+
+  reports:
+    name: CI security reports (SCRUM-28)
+    needs: [secrets, sast, sca, build-image, image-scan]
+    # Runs even when a check failed, so results are always collected
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      # Metrics (CVE count per severity) go to the GitHub job summary ($GITHUB_STEP_SUMMARY)
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-28"
