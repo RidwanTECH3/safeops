@@ -10,6 +10,28 @@ Ce document définit comment l'équipe travaille sur ce dépôt. Toute contribut
 
 Suivi des tâches : tableau Jira **SAFEOPS** (clé `SCRUM`).
 
+## Dépôts
+
+| Dépôt | Rôle | Accès de l'équipe |
+|---|---|---|
+| [`RidwanTECH3/safeops`](https://github.com/RidwanTECH3/safeops) (privé) | Dépôt de travail : branches, Pull Requests, revues | Lecture et écriture |
+| `EpitechBachelorPromo2027/B-DEV-500-REN-5-1-safeops-2` | Dépôt de rendu, recopié automatiquement depuis le dépôt privé par le workflow `mirror.yml` (voir [SECURITY.md](SECURITY.md), mécanisme 13) | **Lecture seule** : ne jamais y pousser ni y merger |
+
+Nouveau clone :
+
+```sh
+git clone https://github.com/RidwanTECH3/safeops.git
+```
+
+Clone existant du dépôt Epitech : renommer l'ancien remote et faire pointer `origin` vers le dépôt privé, pour que les commandes de ce guide (`git fetch origin`, `git push origin ...`) visent le bon dépôt :
+
+```sh
+git remote rename origin epitech
+git remote add origin https://github.com/RidwanTECH3/safeops.git
+git fetch origin
+git branch --set-upstream-to=origin/develop develop
+```
+
 ## Prérequis
 
 - Git, configuré avec l'adresse email liée à votre compte GitHub (`git config --global user.email`), pour que les commits soient attribués au bon compte
@@ -55,7 +77,7 @@ Types autorisés : `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`, `se
    git fetch origin
    git merge origin/develop
    ```
-5. Pousser la branche et ouvrir une **Pull Request vers `develop`**. Passer le ticket en **En cours de revue**.
+5. Pousser la branche sur le dépôt privé et y ouvrir une **Pull Request vers `develop`**. Passer le ticket en **En cours de revue**.
 6. Après approbation et merge, passer le ticket en **Terminé**. Les branches ne sont jamais supprimées, pour conserver la traçabilité.
 
 ## Convention de commits
@@ -96,6 +118,6 @@ Le relecteur vérifie : le respect du périmètre du ticket, l'absence de secret
 ## Règles de sécurité
 
 - Aucun secret (mot de passe, token, clé) dans le code, la configuration ou l'historique. Utiliser des variables d'environnement et un fichier `.env` non versionné.
-- Interdit : `git commit --no-verify`, `git push --force` sur une branche partagée, commit direct sur `main` ou `develop`.
+- Interdit : `git commit --no-verify`, `git push --force` sur une branche partagée, commit direct sur `main` ou `develop`, push ou merge sur le dépôt Epitech (il casse le miroir).
 - Un contrôle de sécurité qui échoue ne se contourne pas : on corrige, ou on documente l'exception dans `SECURITY.md` (CVE, risque, justification).
 - Un secret commité par erreur est considéré comme compromis : prévenir l'équipe et le révoquer, même s'il a été supprimé ensuite.
