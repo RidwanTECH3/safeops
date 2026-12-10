@@ -283,7 +283,30 @@ Lancée sans Compose (`docker run`), l'image garde les valeurs du Dockerfile : `
 
 ## 8. Workflows CI/CD
 
-*Section à compléter lors de l'étape « Automatisation » (`sec_ci.yml` et `sec_cd.yml`).*
+Deux workflows GitHub Actions automatisent les contrôles de sécurité :
+- `.github/workflows/sec_ci.yml` : à chaque Pull Request vers `develop` ou `main`, détection de secrets, analyse statique, analyse des dépendances, construction et scan de l'image ;
+- `.github/workflows/sec_cd.yml` : à chaque push sur `main`, rejoue `sec_ci`, puis publie l'image scannée, produit son SBOM, la signe et vérifie la signature.
+
+```mermaid
+flowchart LR
+    subgraph CI["sec_ci.yml : PR vers develop ou main, appel par sec_cd, lancement manuel"]
+        secrets["secrets<br/>SCRUM-25"]
+        sast["sast<br/>SCRUM-26"]
+        sca["sca<br/>SCRUM-27"]
+        build["build-image<br/>SCRUM-18"] --> scan["image-scan<br/>SCRUM-30"]
+        secrets & sast & sca & scan --> cireports["reports<br/>SCRUM-28<br/>toujours exécuté"]
+    end
+    subgraph CD["sec_cd.yml : push sur main, lancement manuel"]
+        publish["publish<br/>SCRUM-18<br/>push main, dépôt privé"]
+        publish --> sbom["sbom<br/>SCRUM-31"]
+        publish --> sign["sign<br/>SCRUM-32"]
+        sign --> verify["verify<br/>SCRUM-32"]
+        sbom & verify --> cdreports["reports<br/>SCRUM-28<br/>toujours exécuté"]
+    end
+    CI -->|"job ci (appel de sec_ci)"| publish
+```
+
+État actuel : architecture en place (SCRUM-17), chaque job est encore une étape provisoire ; les outils sont ajoutés ticket par ticket. Rôle de chaque job, choix de sécurité et objectif de durée (moins de 10 minutes) : [docs/ci-cd-architecture.md](docs/ci-cd-architecture.md).
 
 ---
 
