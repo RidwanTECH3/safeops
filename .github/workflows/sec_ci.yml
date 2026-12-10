@@ -140,6 +140,9 @@ jobs:
           outputs: type=docker,dest=${{ runner.temp }}/vampi-image.tar
           cache-from: type=gha,scope=vampi-image
           cache-to: type=gha,scope=vampi-image,mode=max
+          # The final stage runs apk upgrade: a cached layer would keep Alpine packages at the date of
+          # the first build. The builder stage (pip install) stays cached.
+          no-cache-filters: runtime
       - name: Upload image artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
