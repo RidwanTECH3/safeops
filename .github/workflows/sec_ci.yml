@@ -150,6 +150,8 @@ jobs:
           path: ${{ runner.temp }}/vampi-image.tar
           if-no-files-found: error
           retention-days: 3
+          # A re-run of the job uploads the same name again, which fails otherwise
+          overwrite: true
 
   image-scan:
     name: Image scan (SCRUM-30)
@@ -256,6 +258,8 @@ jobs:
           name: image-scan-report
           path: reports/trivy-image-*
           if-no-files-found: warn
+          # The gate fails on purpose, so this job is often re-run
+          overwrite: true
 
       # Blocks the job on any CRITICAL or HIGH vulnerability that has a fix and is not in .trivyignore
       - name: Gate on CRITICAL and HIGH
