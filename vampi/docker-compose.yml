@@ -7,7 +7,7 @@ services:
       - "127.0.0.1:5001:5000"
     environment:
       # Fails at startup if missing; never hardcode it here
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set, see .env.example}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in vampi/.env, template in ../.env.example}
       vulnerable: "0"
       tokentimetolive: "3600"
     networks: [app]
@@ -22,7 +22,7 @@ services:
     ports:
       - "127.0.0.1:5002:5000"
     environment:
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set, see .env.example}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in vampi/.env, template in ../.env.example}
       vulnerable: "1"
       tokentimetolive: "3600"
     # Separate network: vampi is not resolvable by name from here (limits documented in SECURITY.md)
