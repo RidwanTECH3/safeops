@@ -1,6 +1,6 @@
 # Architecture des workflows CI/CD
 
-Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade (SCRUM-17), chaque job est un squelette : une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage seront définis dans SCRUM-19.
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, seul `build-image` est implémenté (SCRUM-18) ; les autres jobs sont des squelettes (SCRUM-17) : une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage seront définis dans SCRUM-19.
 
 ## Vue d'ensemble
 
@@ -60,14 +60,18 @@ Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recop
 - **Concurrence** : une seule exécution par workflow et par branche. Une exécution de PR devenue obsolète est annulée ; une exécution sur `main` n'est jamais annulée, car elle peut être en train de publier. Les noms de groupes sont écrits en dur (`sec_ci-...`, `sec_cd-...`) : dans un workflow appelé, `github.workflow` vaudrait le nom de l'appelant, et les deux workflows se bloqueraient mutuellement.
 - **Durée bornée** : chaque job a un `timeout-minutes`, pour qu'un outil bloqué ne consomme pas de minutes indéfiniment.
 
-## Cache (prévu, non implémenté)
+## Cache
 
-| Job | Cache prévu |
-|---|---|
-| `sast` | cache pip de l'outil d'analyse, clé sur sa version épinglée |
-| `sca` | cache pip, clé sur `vampi/requirements.txt`, et base de vulnérabilités du scanner |
-| `build-image` | cache des couches Docker (BuildKit, stockage GitHub Actions) |
-| `image-scan` | base de vulnérabilités du scanner |
+| Job | Cache | État |
+|---|---|---|
+| `sast` | cache pip de l'outil d'analyse, clé sur sa version épinglée | prévu |
+| `sca` | cache pip, clé sur `vampi/requirements.txt`, et base de vulnérabilités du scanner | prévu |
+| `build-image` | cache des couches Docker (BuildKit, backend `type=gha`, mode `max`) | en place (SCRUM-18) |
+| `image-scan` | base de vulnérabilités du scanner | prévu |
+
+## Construction de l'image (`build-image`, SCRUM-18)
+
+`build-image` construit `vampi/Dockerfile` avec `docker/build-push-action` (`push: false`) et exporte l'image en archive tar (`outputs: type=docker,dest=...`), envoyée avec `actions/upload-artifact` sous le nom `vampi-image` (conservée 3 jours). L'image est taguée `vampi:<sha du commit>` : `image-scan` (SCRUM-30) et `publish` (SCRUM-18, seconde partie) rechargent cette archive avec `docker load` et ne reconstruisent jamais l'image. Les attestations de provenance et de SBOM de BuildKit sont désactivées (`provenance: false`, `sbom: false`) : elles sont produites par SCRUM-31 et SCRUM-32, et l'export `docker` ne peut pas les transporter.
 
 ## Objectif de durée : moins de 10 minutes
 
