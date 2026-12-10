@@ -1,6 +1,6 @@
 # Architecture des workflows CI/CD
 
-Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18) ainsi que la détection de secrets (`secrets`, Gitleaks, SCRUM-25) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), la détection de secrets (`secrets`, Gitleaks, SCRUM-25) et `image-scan` (SCRUM-30) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
 
 ## Vue d'ensemble
 
@@ -33,7 +33,7 @@ flowchart LR
 | `sec_ci` | `sast` | Analyse statique du code Python | SCRUM-26 | `contents: read` |
 | `sec_ci` | `sca` | Analyse des dépendances (`vampi/requirements.txt`) | SCRUM-27 | `contents: read` |
 | `sec_ci` | `build-image` | Construction de l'image Docker, transmise en artefact | SCRUM-18 | `contents: read` |
-| `sec_ci` | `image-scan` | Scan de l'image construite (paquets système et dépendances transitives) | SCRUM-30 | aucune |
+| `sec_ci` | `image-scan` | Scan de l'image construite (paquets système et dépendances transitives) | SCRUM-30 | `contents: read` |
 | `sec_ci` | `reports` | Collecte des résultats ; métriques (CVE par criticité) dans le résumé du job GitHub | SCRUM-28 | aucune |
 | `sec_cd` | `ci` | Appel de `sec_ci` (tous les contrôles ci-dessus) | - | `contents: read` au maximum |
 | `sec_cd` | `publish` | Publication de l'image scannée dans le registre | SCRUM-18 | `contents: read`, `packages: write` |
@@ -67,11 +67,13 @@ Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recop
 | `sast` | cache pip de l'outil d'analyse, clé sur sa version épinglée | prévu |
 | `sca` | cache pip, clé sur `vampi/requirements.txt`, et base de vulnérabilités du scanner | prévu |
 | `build-image` | cache des couches Docker (BuildKit, backend `type=gha`, mode `max`) | en place (SCRUM-18) |
-| `image-scan` | base de vulnérabilités du scanner | prévu |
+| `image-scan` | base de vulnérabilités de Trivy (`~/.cache/trivy/db`, une entrée par jour) | en place (SCRUM-30) |
 
 ## Construction de l'image (`build-image`, SCRUM-18)
 
 `build-image` construit `vampi/Dockerfile` avec `docker/build-push-action` (`push: false`) et exporte l'image en archive tar (`outputs: type=docker,dest=...`), envoyée avec `actions/upload-artifact` sous le nom `vampi-image` (conservée 3 jours). L'image est taguée `vampi:<sha du commit>` : `image-scan` (SCRUM-30) et `publish` rechargent cette archive avec `docker load` et ne reconstruisent jamais l'image. Les attestations de provenance et de SBOM de BuildKit sont désactivées (`provenance: false`, `sbom: false`) : elles sont produites par SCRUM-31 et SCRUM-32, et l'export `docker` ne peut pas les transporter. Deux labels OCI (`org.opencontainers.image.source` et `org.opencontainers.image.revision`) sont posés au build, car `publish` ne reconstruit pas l'image : le premier rattache le paquet GHCR au dépôt.
+
+Le cache `max` figerait la couche `apk upgrade` à la date du premier build (voir SECURITY.md, mécanisme 9) : les paquets Alpine seraient périmés au moment du scan. L'étape finale du Dockerfile est donc nommée `runtime` et exclue du cache (`no-cache-filters: runtime`), alors que l'étape `builder` (`pip install`) reste en cache.
 
 ## Publication de l'image (`publish`, SCRUM-18)
 
@@ -79,9 +81,20 @@ Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recop
 
 Le digest (`sha256:...`) est lu après le push et exposé en sortie du job (`image` et `digest`). `sbom` et `sign` (SCRUM-31, SCRUM-32) désignent l'image par `image@digest`, jamais par un tag : un tag peut être déplacé, un digest identifie un contenu précis. `latest` est donc une commodité, pas une référence de confiance.
 
+## Scan de l'image (`image-scan`, SCRUM-30)
+
+`image-scan` ne reconstruit pas l'image : il télécharge l'artefact `vampi-image`, qui est exactement l'image que `publish` poussera. Il n'extrait que `.trivyignore` du dépôt (`contents: read`).
+
+- **Outil** : Trivy 0.77.0, binaire téléchargé depuis la release officielle et vérifié par son SHA-256 (même méthode que Gitleaks dans `secrets`). Aucune action tierce n'est utilisée pour lancer le scan.
+- **Deux passages sur la même image** : un rapport complet, puis le blocage. Le rapport (`trivy image --input --scanners vuln --ignorefile .trivyignore`, format JSON) contient toutes les gravités, y compris les failles sans correctif, comme l'exige SCRUM-19 ; il ne fait jamais échouer le job. Le rapport en table (`trivy convert`) et les métriques (SCRUM-28) en sont tirés. Le blocage est un second `trivy image` avec `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --skip-db-update` : même image, même base de vulnérabilités (pas de nouveau téléchargement). `trivy convert` ne sait pas filtrer sur `--ignore-unfixed`, d'où ce second passage.
+- **Rapports horodatés** : `reports/trivy-image-<date UTC>.txt` (table) et `.json`, publiés dans l'artefact `image-scan-report` même quand le blocage échoue ; le résumé du job affiche le nombre de CVE par gravité.
+- **Seuil de blocage** : `--severity CRITICAL,HIGH --exit-code 1`, avec `--ignore-unfixed` : seules les failles **qui ont un correctif** bloquent. Une faille sans correctif ne peut pas être corrigée par l'équipe ; elle reste visible dans le rapport. Ce seuil est celui défini dans SCRUM-19 (SECURITY.md, « Stratégie de seuils »).
+- **`.trivyignore`** : chaque entrée indique l'identifiant exact, la raison, l'auteur, la date et une date d'expiration (`exp:`), comme l'exige SCRUM-19. Une entrée expirée est de nouveau signalée. Le fichier contient 5 CVE Werkzeug `MEDIUM` qui ne concernent que Windows (SCRUM-19) et la CVE-2024-34069 (`HIGH`, Werkzeug), acceptée jusqu'au 2027-01-10 car le débogueur est désactivé et que Connexion 2.14.2 interdit de monter Werkzeug (SCRUM-29, dette D4). Le fichier doit exister : `--ignorefile` fait échouer Trivy s'il est absent.
+- **Cache** : la base de vulnérabilités (environ 200 Mo compressée) est restaurée puis enregistrée avec `actions/cache/restore` et `actions/cache/save`, et non avec `actions/cache`, car l'enregistrement d'un cache classique est sauté quand le job échoue. Or ce job échoue volontairement sur une faille. Trivy retélécharge de lui-même une base de plus de 24 h.
+
 ## Seuils à appliquer par job (SCRUM-19)
 
-La stratégie et sa justification sont dans [SECURITY.md](../SECURITY.md), section « Stratégie de seuils ». Ce tableau donne les options à appliquer dans chaque job. Les jobs eux-mêmes sont modifiés par les tickets indiqués ; les seuils de `sast`, `sca` et `image-scan` seront activés une fois SCRUM-29 terminé, pour ne pas bloquer `develop` entre-temps.
+La stratégie et sa justification sont dans [SECURITY.md](../SECURITY.md), section « Stratégie de seuils ». Ce tableau donne les options à appliquer dans chaque job. Les jobs eux-mêmes sont modifiés par les tickets indiqués ; le seuil d'`image-scan` est actif depuis SCRUM-30, SCRUM-29 ayant corrigé les dépendances ; ceux de `sast` et `sca` le seront avec SCRUM-26 et SCRUM-27.
 
 | Workflow | Job | Outil | Rapport complet (toutes sévérités, ne fait jamais échouer) | Gate (fait échouer le job) | Ticket |
 |---|---|---|---|---|---|
@@ -119,6 +132,7 @@ Les `timeout-minutes` sont des plafonds de sécurité par job, pas la cible de d
 
 ## Points ouverts
 
+- **Blocage d'`image-scan`** : depuis SCRUM-29 (PyJWT 2.15.1, Flask 2.2.5), l'image n'a plus de faille `CRITICAL` ni `HIGH` bloquante. Si le job échoue, c'est qu'une nouvelle faille corrigeable est apparue (base de vulnérabilités mise à jour) ou qu'une exception de `.trivyignore` a expiré.
 - **Premier test réel de `publish`** : le job ne se déclenche que sur un push vers `main` du dépôt privé. La logique du push et de l'extraction du digest a été testée contre un registre local, mais la connexion à GHCR ne sera exercée qu'au premier merge dans `main`.
 - **Rapports** : `sec_ci` et `sec_cd` ont chacun leur job `reports`, car `sec_ci` tourne seul sur les PR. Sur `main`, `sec_cd` exécute donc les deux ; SCRUM-28 devra éviter les doublons.
 - **Attestation de provenance (SCRUM-32)** : d'après la documentation GitHub, les attestations d'artefacts GitHub (`attestations: write`) ne sont disponibles sur un dépôt privé qu'avec GitHub Enterprise Cloud. À vérifier dans SCRUM-32 ; l'alternative est une attestation Sigstore poussée dans le registre à côté de l'image, sans `attestations: write`.
