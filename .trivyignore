@@ -1,0 +1,14 @@
+# Vulnerabilities accepted by the image scan (sec_ci.yml, job image-scan, SCRUM-30).
+#
+# Rules for every entry:
+#   - a comment line just above it: why the vulnerability is accepted, and the Jira ticket
+#     that tracks the real fix;
+#   - an expiry date (exp:YYYY-MM-DD, at most a few weeks away) so that nothing stays ignored forever;
+#   - a CVE is accepted only if it cannot be exploited in this image, never because it blocks the pipeline.
+#
+# Example:
+#   # CVE-2000-0000: only reachable through <feature>, which VAmPI does not use (SCRUM-NN)
+#   CVE-2000-0000 exp:2027-01-31
+#
+# Nothing is ignored yet. The vulnerabilities reported today are in application dependencies
+# (PyJWT, Flask, Werkzeug) and all have a fix: they are corrected in SCRUM-29, not ignored.
