@@ -30,4 +30,5 @@ repos:
     rev: d5c275d6b2140fcb59bc3f58b8dd5350f5b19df6  # frozen: v8.24.2
     hooks:
       - id: gitleaks
+        args: [--config, gitleaks.toml]
         name: Scan staged changes for secrets (Gitleaks)
