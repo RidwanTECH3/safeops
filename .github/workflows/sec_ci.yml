@@ -49,7 +49,7 @@ jobs:
           TS="$(date -u +%Y-%m-%d_%H%M%S)"
           REPORT="reports/gitleaks-${TS}.sarif"
           echo "report=${REPORT}" >> "$GITHUB_OUTPUT"
-          gitleaks git . --report-format sarif --report-path "$REPORT" --redact --no-banner --exit-code 2 || code=$?
+          gitleaks git . --config gitleaks.toml --report-format sarif --report-path "$REPORT" --redact --no-banner --exit-code 2 || code=$?
           code=${code:-0}
           echo "exit=${code}" >> "$GITHUB_OUTPUT"
 
