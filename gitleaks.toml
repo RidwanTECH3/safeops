@@ -1,0 +1,21 @@
+# gitleaks.toml - Configuration Gitleaks du projet.
+#
+# Role : gerer les faux positifs du scan de secrets (job `secrets`, SCRUM-25).
+# Les secrets historiques connus de VAmPI et les eventuels faux positifs seront
+# ajoutes dans l'allowlist ci-dessous, chacun justifie, dans le cadre de la
+# strategie de seuils et de faux positifs (SCRUM-19).
+#
+# Pour que ce fichier soit pris en compte par le scan, Gitleaks doit etre lance
+# avec `--config gitleaks.toml` (ou le fichier doit etre nomme `.gitleaks.toml`).
+
+title = "safeops gitleaks config"
+
+[extend]
+# On conserve toutes les regles par defaut de Gitleaks.
+useDefault = true
+
+[allowlist]
+description = "Faux positifs et secrets historiques acceptes (a completer sous SCRUM-19)"
+# Exemples (desactives, a activer et justifier au besoin) :
+#   regexes = ['''(?i)faux-positif-exemple''']
+#   paths   = ['''vampi/openapi_specs/openapi3\.yml''']
