@@ -1,6 +1,6 @@
 # Architecture des workflows CI/CD
 
-Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18) et `image-scan` (SCRUM-30) sont implémentés ; les jobs dont le ticket n'est pas encore fait restent des squelettes (SCRUM-17) : une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage seront définis dans SCRUM-19.
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), `secrets` (Gitleaks, SCRUM-25) et `image-scan` (SCRUM-30) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage seront définis dans SCRUM-19.
 
 ## Vue d'ensemble
 
