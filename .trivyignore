@@ -37,5 +37,8 @@ CVE-2026-102598 exp:2027-03-10
 # FLASK_DEBUG=1, defini ni dans le Dockerfile ni dans docker-compose). Verifie par la chaine du re-test R1 :
 # l'erreur 500 ne renvoie plus de debogueur. Cette exception n'est valable que tant que FLASK_DEBUG=1
 # n'est defini nulle part. Dette D4 (SECURITY.md).
-# Auteur : DevJoySR (Adrien) - ajoutee le 2026-12-10 - expiration 2027-01-10 (date de revue de D4).
-CVE-2024-34069 exp:2027-01-10
+# Auteur : DevJoySR (Adrien) - ajoutee le 2026-12-10 - expiration initiale 2027-01-10.
+# Prolongee le 2026-12-10 par Ridwan Abdoulkader Houmed jusqu'au 2027-03-10 (date de revue de D4),
+# comme les autres entrees : l'expiration initiale tombait la veille de la soutenance, et la montee
+# de version reste bloquee par Connexion 2.x (werkzeug < 2.3). A revoir si Connexion change.
+CVE-2024-34069 exp:2027-03-10
