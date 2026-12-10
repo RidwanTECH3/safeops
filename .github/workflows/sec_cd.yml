@@ -1,0 +1,85 @@
+name: sec_cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# No default permission: each job declares only what it needs
+permissions: {}
+
+# A main run is never cancelled: it may be publishing
+concurrency:
+  group: sec_cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Security checks (sec_ci)
+    uses: ./.github/workflows/sec_ci.yml
+    # Upper bound for every job of sec_ci
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish image (SCRUM-18)
+    needs: ci
+    # Only after every check passed, on a push to main, and only on the private repository
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'RidwanTECH3/safeops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Pushes the image artifact scanned by sec_ci, never a rebuilt one
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-18"
+
+  sbom:
+    name: SBOM (SCRUM-31)
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-31"
+
+  sign:
+    name: Sign image and provenance (SCRUM-32)
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Keyless signing: OIDC token, then signature and provenance are pushed next to the image
+      id-token: write
+      packages: write
+      # attestations: write only if SCRUM-32 uses GitHub artifact attestations
+    steps:
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-32 (signature et attestation de provenance)"
+
+  verify:
+    name: Verify signature (SCRUM-32)
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      packages: read
+    steps:
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-32 (vérification de la signature)"
+
+  reports:
+    name: CD security reports (SCRUM-28)
+    needs: [ci, publish, sbom, sign, verify]
+    # Runs even when a check failed or publish was skipped, so results are always collected
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      # Metrics (CVE count per severity) go to the GitHub job summary ($GITHUB_STEP_SUMMARY)
+      - name: Placeholder
+        run: echo "À implémenter dans SCRUM-28"
