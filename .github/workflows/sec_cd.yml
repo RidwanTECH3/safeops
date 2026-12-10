@@ -31,10 +31,50 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Used by sbom and sign (SCRUM-31, SCRUM-32): the image is always addressed by digest, never by tag
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       # Pushes the image artifact scanned by sec_ci, never a rebuilt one
-      - name: Placeholder
-        run: echo "À implémenter dans SCRUM-18"
+      - name: Download image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vampi-image
+          path: ${{ runner.temp }}
+      - name: Load image
+        run: docker load --input "${RUNNER_TEMP}/vampi-image.tar"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag and push image
+        id: push
+        env:
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Registry names must be lowercase
+          image="ghcr.io/${REPOSITORY,,}"
+          docker tag "vampi:${COMMIT_SHA}" "${image}:${COMMIT_SHA}"
+          docker tag "vampi:${COMMIT_SHA}" "${image}:latest"
+          docker push "${image}:${COMMIT_SHA}"
+          docker push "${image}:latest"
+          # The digest is only known once the registry has accepted the image
+          ref=$(docker image inspect "${image}:${COMMIT_SHA}" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "${image}@" | head -n 1 || true)
+          digest="${ref#*@}"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not read the digest of ${image}:${COMMIT_SHA} after the push"
+            exit 1
+          fi
+          {
+            echo "image=${image}"
+            echo "digest=${digest}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Published \`${image}@${digest}\`" >> "${GITHUB_STEP_SUMMARY}"
 
   sbom:
     name: SBOM (SCRUM-31)

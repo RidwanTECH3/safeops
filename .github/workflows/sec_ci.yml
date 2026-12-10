@@ -130,6 +130,10 @@ jobs:
           context: vampi
           push: false
           tags: vampi:${{ github.sha }}
+          # Links the GHCR package to this repository when publish pushes it (the image is never rebuilt)
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           # Attestations are produced later (SCRUM-31, SCRUM-32); the docker exporter cannot carry them
           provenance: false
           sbom: false
