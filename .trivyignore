@@ -27,3 +27,15 @@ CVE-2026-27199 exp:2027-03-10
 
 # GHSA-g6x2-hccm-hh4m : noms de peripheriques Windows avec marqueur ADS vide, sur NTFS.
 CVE-2026-102598 exp:2027-03-10
+
+# Werkzeug : CVE-2024-34069 (HIGH, GHSA-2g68-c3qc-8985) : le debogueur Werkzeug peut executer du code
+# sur la machine d'un developpeur qui visite un site malveillant pendant que le debogueur est actif.
+# Corrigee seulement en Werkzeug 3.0.3. Impossible a appliquer : Connexion 2.14.2 impose werkzeug < 2.3
+# et flask < 2.3 (pip refuse la combinaison, et Connexion 2.14.2 ne s'importe pas avec Flask >= 2.3, verifie
+# le 2026-12-10). Passer a Connexion 3 reviendrait a reecrire l'application, ce que le sujet exclut.
+# Non exploitable dans cette image : le debogueur est desactive (vampi/app.py ne l'active que si
+# FLASK_DEBUG=1, defini ni dans le Dockerfile ni dans docker-compose). Verifie par la chaine du re-test R1 :
+# l'erreur 500 ne renvoie plus de debogueur. Cette exception n'est valable que tant que FLASK_DEBUG=1
+# n'est defini nulle part. Dette D4 (SECURITY.md).
+# Auteur : DevJoySR (Adrien) - ajoutee le 2026-12-10 - expiration 2027-01-10 (date de revue de D4).
+CVE-2024-34069 exp:2027-01-10
