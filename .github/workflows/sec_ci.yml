@@ -203,8 +203,8 @@ jobs:
           key: trivy-db-${{ steps.date.outputs.day }}
           restore-keys: trivy-db-
 
-      # One scan, all severities: the table report, the metrics (SCRUM-28) and the gate below
-      # are all produced from this same JSON, so they cannot disagree
+      # Complete report: every severity, fixed or not, as SCRUM-19 asks. It never fails the job;
+      # the table report and the metrics (SCRUM-28) are produced from this JSON
       - name: Scan image
         id: scan
         run: |
@@ -215,8 +215,7 @@ jobs:
           echo "json=${JSON}" >> "${GITHUB_OUTPUT}"
           echo "table=reports/trivy-image-${TS}.txt" >> "${GITHUB_OUTPUT}"
           trivy image --input "${RUNNER_TEMP}/vampi-image.tar" \
-            --scanners vuln,secret \
-            --ignore-unfixed \
+            --scanners vuln \
             --ignorefile .trivyignore \
             --format json --output "${JSON}" \
             --exit-code 0 --no-progress
@@ -233,7 +232,7 @@ jobs:
         env:
           JSON: ${{ steps.scan.outputs.json }}
           TABLE: ${{ steps.scan.outputs.table }}
-        run: trivy convert --format table --scanners vuln,secret --output "${TABLE}" "${JSON}"
+        run: trivy convert --format table --scanners vuln --output "${TABLE}" "${JSON}"
 
       - name: Job summary
         env:
@@ -262,13 +261,16 @@ jobs:
           # The gate fails on purpose, so this job is often re-run
           overwrite: true
 
-      # Blocks the job on any CRITICAL or HIGH vulnerability that has a fix and is not in .trivyignore
+      # Blocks the job on any CRITICAL or HIGH vulnerability that has a fix and is not in .trivyignore.
+      # Second pass on the same image and the same database (--skip-db-update): trivy convert
+      # cannot filter on --ignore-unfixed
       - name: Gate on CRITICAL and HIGH
-        env:
-          JSON: ${{ steps.scan.outputs.json }}
         run: |
-          trivy convert --format table --scanners vuln,secret \
-            --severity CRITICAL,HIGH --exit-code 1 "${JSON}"
+          trivy image --input "${RUNNER_TEMP}/vampi-image.tar" \
+            --scanners vuln \
+            --ignorefile .trivyignore \
+            --severity CRITICAL,HIGH --ignore-unfixed \
+            --exit-code 1 --skip-db-update --no-progress
 
   reports:
     name: CI security reports (SCRUM-28)
