@@ -1,0 +1,94 @@
+# Architecture des workflows CI/CD
+
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade (SCRUM-17), chaque job est un squelette : une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage seront définis dans SCRUM-19.
+
+## Vue d'ensemble
+
+```mermaid
+flowchart LR
+    subgraph CI["sec_ci.yml : PR vers develop ou main, appel par sec_cd, lancement manuel"]
+        secrets["secrets<br/>SCRUM-25"]
+        sast["sast<br/>SCRUM-26"]
+        sca["sca<br/>SCRUM-27"]
+        build["build-image<br/>SCRUM-18"] --> scan["image-scan<br/>SCRUM-30"]
+        secrets & sast & sca & scan --> cireports["reports<br/>SCRUM-28<br/>toujours exécuté"]
+    end
+    subgraph CD["sec_cd.yml : push sur main, lancement manuel"]
+        publish["publish<br/>SCRUM-18<br/>push main, dépôt privé"]
+        publish --> sbom["sbom<br/>SCRUM-31"]
+        publish --> sign["sign<br/>SCRUM-32"]
+        sign --> verify["verify<br/>SCRUM-32"]
+        sbom & verify --> cdreports["reports<br/>SCRUM-28<br/>toujours exécuté"]
+    end
+    CI -->|"job ci (appel de sec_ci)"| publish
+```
+
+`secrets`, `sast`, `sca` et `build-image` démarrent en parallèle. `image-scan` attend l'image produite par `build-image`. Dans `sec_cd`, le job `ci` rejoue tout `sec_ci` sur `main` avant de publier : la publication n'a jamais lieu sans que tous les contrôles aient réussi dans la même exécution.
+
+## Rôle de chaque job
+
+| Workflow | Job | Rôle | Ticket | Permissions |
+|---|---|---|---|---|
+| `sec_ci` | `secrets` | Détection de secrets dans le code et l'historique | SCRUM-25 | `contents: read` |
+| `sec_ci` | `sast` | Analyse statique du code Python | SCRUM-26 | `contents: read` |
+| `sec_ci` | `sca` | Analyse des dépendances (`vampi/requirements.txt`) | SCRUM-27 | `contents: read` |
+| `sec_ci` | `build-image` | Construction de l'image Docker, transmise en artefact | SCRUM-18 | `contents: read` |
+| `sec_ci` | `image-scan` | Scan de l'image construite (paquets système et dépendances transitives) | SCRUM-30 | aucune |
+| `sec_ci` | `reports` | Collecte des résultats ; métriques (CVE par criticité) dans le résumé du job GitHub | SCRUM-28 | aucune |
+| `sec_cd` | `ci` | Appel de `sec_ci` (tous les contrôles ci-dessus) | - | `contents: read` au maximum |
+| `sec_cd` | `publish` | Publication de l'image scannée dans le registre | SCRUM-18 | `contents: read`, `packages: write` |
+| `sec_cd` | `sbom` | Inventaire des composants de l'image (SBOM) | SCRUM-31 | aucune |
+| `sec_cd` | `sign` | Signature de l'image et attestation de provenance | SCRUM-32 | `id-token: write`, `packages: write` |
+| `sec_cd` | `verify` | Vérification de la signature avant de considérer l'image comme livrée | SCRUM-32 | `packages: read` |
+| `sec_cd` | `reports` | Collecte des résultats de la livraison, résumé du job GitHub | SCRUM-28 | aucune |
+
+Les permissions indiquées sont celles du squelette ; chaque ticket ajoutera uniquement ce dont son outil a besoin.
+
+## Où tournent les workflows
+
+Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recopie ses branches vers le dépôt Epitech (voir [SECURITY.md](../SECURITY.md), mécanisme 13). Les deux workflows tournent donc sur les deux dépôts :
+- sur le dépôt privé : tous les jobs ;
+- sur le dépôt Epitech : les contrôles et les rapports, pour que les exécutions soient visibles sur le dépôt de rendu. `publish` est limité à `RidwanTECH3/safeops`, donc `sbom`, `sign` et `verify`, qui en dépendent, sont sautés.
+
+## Choix de sécurité
+
+- **Actions épinglées par SHA complet** (`uses: actions/checkout@<sha> # v7.0.1`) : un tag peut être déplacé par le mainteneur ou par un attaquant, un SHA de commit ne peut pas changer. Le réglage « Require actions to be pinned to a full-length commit SHA » du dépôt privé fait refuser par GitHub tout workflow qui ne respecte pas cette règle.
+- **Permissions minimales** : `permissions: {}` au niveau du workflow retire tout droit au jeton `GITHUB_TOKEN`, puis chaque job déclare seulement ce qu'il utilise. Seul `publish` peut écrire dans le registre, et seul `sign` obtient un jeton OIDC. Dans `sec_cd`, le job `ci` plafonne à `contents: read` tout ce que `sec_ci` peut demander.
+- **Jeton non conservé** : `actions/checkout` est utilisé avec `persist-credentials: false`, pour que le jeton ne reste pas dans la configuration Git du runner, à portée des outils lancés ensuite.
+- **Runners hébergés par GitHub et éphémères** (`ubuntu-24.04`, version fixée plutôt que `ubuntu-latest`) : chaque job démarre sur une machine neuve, détruite à la fin ; rien ne persiste d'une exécution à l'autre, et un job compromis ne peut pas piéger le suivant.
+- **Publication seulement sur `main`, après les contrôles** : `publish` dépend de `ci`, ne s'exécute que sur un push vers `main` du dépôt privé, et publiera l'image déjà scannée (transmise en artefact), jamais une image reconstruite entre-temps.
+- **Concurrence** : une seule exécution par workflow et par branche. Une exécution de PR devenue obsolète est annulée ; une exécution sur `main` n'est jamais annulée, car elle peut être en train de publier. Les noms de groupes sont écrits en dur (`sec_ci-...`, `sec_cd-...`) : dans un workflow appelé, `github.workflow` vaudrait le nom de l'appelant, et les deux workflows se bloqueraient mutuellement.
+- **Durée bornée** : chaque job a un `timeout-minutes`, pour qu'un outil bloqué ne consomme pas de minutes indéfiniment.
+
+## Cache (prévu, non implémenté)
+
+| Job | Cache prévu |
+|---|---|
+| `sast` | cache pip de l'outil d'analyse, clé sur sa version épinglée |
+| `sca` | cache pip, clé sur `vampi/requirements.txt`, et base de vulnérabilités du scanner |
+| `build-image` | cache des couches Docker (BuildKit, stockage GitHub Actions) |
+| `image-scan` | base de vulnérabilités du scanner |
+
+## Objectif de durée : moins de 10 minutes
+
+L'objectif porte sur une exécution complète de `sec_cd` sur `main`, la plus longue, car elle inclut `sec_ci`. Le chemin le plus long est `build-image` → `image-scan` → `publish` → `sign` → `verify` → `reports` ; les jobs `secrets`, `sast` et `sca` tournent en parallèle de `build-image` et ne l'allongent pas.
+
+Mesure, une fois les jobs implémentés :
+- durée totale d'une exécution (affichée aussi dans l'onglet Actions) :
+  ```sh
+  gh run list --workflow sec_cd.yml --limit 5 --json databaseId,createdAt,updatedAt,conclusion
+  ```
+- durée de chaque job, pour trouver celui qui ralentit le chemin le plus long :
+  ```sh
+  gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.startedAt) \(.completedAt)"'
+  ```
+- mesurer plusieurs exécutions, avec et sans cache, et retenir la plus lente : c'est elle qui doit rester sous 10 minutes.
+
+Les `timeout-minutes` sont des plafonds de sécurité par job, pas la cible de durée.
+
+## Points ouverts
+
+- **Rapports** : `sec_ci` et `sec_cd` ont chacun leur job `reports`, car `sec_ci` tourne seul sur les PR. Sur `main`, `sec_cd` exécute donc les deux ; SCRUM-28 devra éviter les doublons.
+- **Attestation de provenance (SCRUM-32)** : d'après la documentation GitHub, les attestations d'artefacts GitHub (`attestations: write`) ne sont disponibles sur un dépôt privé qu'avec GitHub Enterprise Cloud. À vérifier dans SCRUM-32 ; l'alternative est une attestation Sigstore poussée dans le registre à côté de l'image, sans `attestations: write`.
+- **Signature sans clé** : elle enregistre le certificat de signature (nom du dépôt et du workflow) dans le journal de transparence public de Sigstore, même pour un dépôt privé. À prendre en compte dans SCRUM-32.
+- **Minutes Actions** : chaque push sur `main` fait tourner les workflows sur les deux dépôts ; la consommation sur le dépôt privé est limitée par l'offre GitHub du compte.
