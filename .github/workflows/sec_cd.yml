@@ -81,10 +81,74 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      # The attestation is pushed next to the image, and signed keyless with the OIDC token
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
-      - name: Placeholder
-        run: echo "À implémenter dans SCRUM-31"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Syft and cosign (pinned + checksum)
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          SYFT_VERSION=1.57.2
+          SYFT_FILE="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "${SYFT_FILE}" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${SYFT_FILE}"
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  ${SYFT_FILE}" | sha256sum -c -
+          tar -xzf "${SYFT_FILE}" syft
+          sudo install syft /usr/local/bin/syft
+          COSIGN_VERSION=3.1.6
+          curl -fsSL -o cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign" | sha256sum -c -
+          sudo install cosign /usr/local/bin/cosign
+          syft version | head -n 2
+          cosign version | grep GitVersion
+
+      # The SBOM describes the image as published in the registry, addressed by digest, not a local copy
+      - name: Generate SBOM (CycloneDX)
+        id: sbom
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          file="reports/sbom-${GITHUB_SHA::12}.cdx.json"
+          syft "registry:${IMAGE}@${DIGEST}" --output "cyclonedx-json=${file}" --quiet
+          echo "file=${file}" >> "${GITHUB_OUTPUT}"
+
+      # Uploaded before the attestation, so the SBOM is kept even if signing fails
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: reports/sbom-*.cdx.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Attest SBOM on the image (keyless)
+        env:
+          SBOM: ${{ steps.sbom.outputs.file }}
+        run: cosign attest --yes --type cyclonedx --predicate "${SBOM}" "${IMAGE}@${DIGEST}"
+
+      - name: Job summary
+        env:
+          SBOM: ${{ steps.sbom.outputs.file }}
+        run: |
+          {
+            echo "## SBOM - Syft (SCRUM-31)"
+            echo ""
+            echo "- Image : \`${IMAGE}@${DIGEST}\`"
+            echo "- Composants (hors fichiers) : **$(jq '[.components[] | select(.type != "file")] | length' "${SBOM}")**"
+            echo "- Format : CycloneDX, attesté sur l'image (\`cosign attest --type cyclonedx\`)"
+            echo "- Fichier : \`${SBOM}\` (artefact \`sbom\`)"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   sign:
     name: Sign image and provenance (SCRUM-32)

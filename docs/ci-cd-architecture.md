@@ -1,6 +1,6 @@
 # Architecture des workflows CI/CD
 
-Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), la détection de secrets (`secrets`, Gitleaks, SCRUM-25) et `image-scan` (SCRUM-30) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), la détection de secrets (`secrets`, Gitleaks, SCRUM-25), `image-scan` (SCRUM-30) et `sbom` (SCRUM-31) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
 
 ## Vue d'ensemble
 
@@ -37,7 +37,7 @@ flowchart LR
 | `sec_ci` | `reports` | Collecte des résultats ; métriques (CVE par criticité) dans le résumé du job GitHub | SCRUM-28 | aucune |
 | `sec_cd` | `ci` | Appel de `sec_ci` (tous les contrôles ci-dessus) | - | `contents: read` au maximum |
 | `sec_cd` | `publish` | Publication de l'image scannée dans le registre | SCRUM-18 | `contents: read`, `packages: write` |
-| `sec_cd` | `sbom` | Inventaire des composants de l'image (SBOM) | SCRUM-31 | aucune |
+| `sec_cd` | `sbom` | Inventaire des composants de l'image (SBOM), attesté sur l'image | SCRUM-31 | `packages: write`, `id-token: write` |
 | `sec_cd` | `sign` | Signature de l'image et attestation de provenance | SCRUM-32 | `id-token: write`, `packages: write` |
 | `sec_cd` | `verify` | Vérification de la signature avant de considérer l'image comme livrée | SCRUM-32 | `packages: read` |
 | `sec_cd` | `reports` | Collecte des résultats de la livraison, résumé du job GitHub | SCRUM-28 | aucune |
@@ -53,7 +53,7 @@ Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recop
 ## Choix de sécurité
 
 - **Actions épinglées par SHA complet** (`uses: actions/checkout@<sha> # v7.0.1`) : un tag peut être déplacé par le mainteneur ou par un attaquant, un SHA de commit ne peut pas changer. Le réglage « Require actions to be pinned to a full-length commit SHA » du dépôt privé fait refuser par GitHub tout workflow qui ne respecte pas cette règle.
-- **Permissions minimales** : `permissions: {}` au niveau du workflow retire tout droit au jeton `GITHUB_TOKEN`, puis chaque job déclare seulement ce qu'il utilise. Seul `publish` peut écrire dans le registre, et seul `sign` obtient un jeton OIDC. Dans `sec_cd`, le job `ci` plafonne à `contents: read` tout ce que `sec_ci` peut demander.
+- **Permissions minimales** : `permissions: {}` au niveau du workflow retire tout droit au jeton `GITHUB_TOKEN`, puis chaque job déclare seulement ce qu'il utilise. Seuls `publish` (l'image) et `sbom` (l'attestation du SBOM) peuvent écrire dans le registre, et seuls `sbom` et `sign` obtiennent un jeton OIDC. Dans `sec_cd`, le job `ci` plafonne à `contents: read` tout ce que `sec_ci` peut demander.
 - **Jeton non conservé** : `actions/checkout` est utilisé avec `persist-credentials: false`, pour que le jeton ne reste pas dans la configuration Git du runner, à portée des outils lancés ensuite.
 - **Runners hébergés par GitHub et éphémères** (`ubuntu-24.04`, version fixée plutôt que `ubuntu-latest`) : chaque job démarre sur une machine neuve, détruite à la fin ; rien ne persiste d'une exécution à l'autre, et un job compromis ne peut pas piéger le suivant.
 - **Publication seulement sur `main`, après les contrôles** : `publish` dépend de `ci`, ne s'exécute que sur un push vers `main` du dépôt privé, et publie l'image déjà scannée (transmise en artefact), jamais une image reconstruite entre-temps.
@@ -80,6 +80,16 @@ Le cache `max` figerait la couche `apk upgrade` à la date du premier build (voi
 `publish` ne tourne que sur un push vers `main` du dépôt privé, après le job `ci`. Il télécharge l'artefact `vampi-image`, charge l'image (`docker load`), se connecte à `ghcr.io` avec le `GITHUB_TOKEN` (`packages: write`, aucun autre secret) puis pousse deux tags : `ghcr.io/<propriétaire>/<dépôt>:<sha du commit>` et `:latest`. Le nom est mis en minuscules, comme l'exige le registre.
 
 Le digest (`sha256:...`) est lu après le push et exposé en sortie du job (`image` et `digest`). `sbom` et `sign` (SCRUM-31, SCRUM-32) désignent l'image par `image@digest`, jamais par un tag : un tag peut être déplacé, un digest identifie un contenu précis. `latest` est donc une commodité, pas une référence de confiance.
+
+## SBOM (`sbom`, SCRUM-31)
+
+`sbom` tourne après `publish` et décrit l'image **telle qu'elle est dans le registre**, désignée par `image@digest` (sorties de `publish`), et non une copie locale.
+
+- **Outils** : Syft 1.57.2 et cosign 3.1.6, installés en binaires dont le SHA-256 est écrit dans le workflow (même méthode que Trivy et Gitleaks) ; aucune action tierce supplémentaire.
+- **Format** : CycloneDX JSON (`reports/sbom-<12 premiers caractères du commit>.cdx.json`), environ 65 composants hors fichiers (paquets Alpine, bibliothèques Python, application), publié dans l'artefact `sbom`. L'artefact est envoyé avant l'attestation : le SBOM est conservé même si la signature échoue.
+- **Attestation** : `cosign attest --yes --type cyclonedx` attache le SBOM à l'image dans GHCR, comme référent OCI lié au digest, signé sans clé avec le jeton OIDC du workflow (d'où `id-token: write`). Le SBOM est ainsi retrouvable et vérifiable avec `cosign verify-attestation`, sans fichier à part.
+- **Permissions** : `packages: write` (pousser l'attestation) et `id-token: write` (signature sans clé). Pas de `contents`, le job ne lit pas le dépôt.
+- **Résumé du job** : image, digest, nombre de composants.
 
 ## Scan de l'image (`image-scan`, SCRUM-30)
 
@@ -133,6 +143,7 @@ Les `timeout-minutes` sont des plafonds de sécurité par job, pas la cible de d
 ## Points ouverts
 
 - **Blocage d'`image-scan`** : depuis SCRUM-29 (PyJWT 2.15.1, Flask 2.2.5), l'image n'a plus de faille `CRITICAL` ni `HIGH` bloquante. Si le job échoue, c'est qu'une nouvelle faille corrigeable est apparue (base de vulnérabilités mise à jour) ou qu'une exception de `.trivyignore` a expiré.
+- **SBOM en asset de release** : `sbom` publie le SBOM dans un artefact et l'attache à l'image, mais pas à une release GitHub : `sec_cd` tourne sur un push vers `main`, où aucune release n'existe encore. Pour `v1.0-automation`, le fichier de l'artefact `sbom` sera joint à la release au moment de sa création (`gh release upload`, étape de la checklist de livraison de SCRUM-33).
 - **Premier test réel de `publish`** : le job ne se déclenche que sur un push vers `main` du dépôt privé. La logique du push et de l'extraction du digest a été testée contre un registre local, mais la connexion à GHCR ne sera exercée qu'au premier merge dans `main`.
 - **Rapports** : `sec_ci` et `sec_cd` ont chacun leur job `reports`, car `sec_ci` tourne seul sur les PR. Sur `main`, `sec_cd` exécute donc les deux ; SCRUM-28 devra éviter les doublons.
 - **Attestation de provenance (SCRUM-32)** : d'après la documentation GitHub, les attestations d'artefacts GitHub (`attestations: write`) ne sont disponibles sur un dépôt privé qu'avec GitHub Enterprise Cloud. À vérifier dans SCRUM-32 ; l'alternative est une attestation Sigstore poussée dans le registre à côté de l'image, sans `attestations: write`.
