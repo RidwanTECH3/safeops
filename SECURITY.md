@@ -128,6 +128,37 @@ Limites communes à tous ces hooks :
   - un échec bloque le merge grâce à la protection de branche (mécanisme 8), mais seulement pour les 5 checks requis : `CI security reports` (SCRUM-28) et les jobs de `sec_cd`, qui tournent après le merge, n'en font pas partie ;
   - les workflows tournent aussi sur le dépôt Epitech, où le miroir pousse `main`, sans publication ; les réglages d'Actions de ce dépôt (actions autorisées, épinglage obligatoire) ne sont pas maîtrisés par le groupe.
 
+### 15. Secret scanning et push protection (GitHub)
+
+- **But** : arrêter un secret avant qu'il n'atteigne le dépôt, et repérer ceux qui y seraient déjà. Le dépôt de travail est public : un secret poussé est visible de tous et recopié vers le dépôt Epitech (mécanisme 13) avant que la CI ait terminé.
+- **Méthode et outil** : détection par motifs, faite par GitHub et activée le 11/12/2026 (SCRUM-57). *Push protection* refuse le push qui contient un secret reconnu ; *secret scanning* analyse tout l'historique de toutes les branches et ouvre une alerte. Aucune alerte au 11/12/2026. Ce contrôle complète Gitleaks, exécuté sur le poste (mécanisme 7, contournable) puis en CI (mécanisme 14, après le push).
+- **Limites** :
+  - un membre ayant l'écriture peut passer outre le blocage en donnant une raison ; GitHub garde alors une alerte. Règle d'équipe : on ne passe pas outre, on retire le secret ;
+  - seuls les formats reconnus sont détectés. Les motifs génériques (*non-provider patterns*) et la vérification de validité ne sont pas activés, et un secret faible comme `SECRET_KEY='random'` passe ;
+  - une alerte ne révoque rien : le secret doit être révoqué à la main ;
+  - le dépôt Epitech n'est pas couvert par ce réglage.
+
+### 16. Alertes de dépendances et signalement privé (GitHub)
+
+- **But** : être prévenu d'une vulnérabilité publiée entre deux exécutions de la CI, ou d'un paquet malveillant, et permettre à une personne extérieure de signaler une faille sans la rendre publique.
+- **Méthode et outil** : *Dependabot alerts* compare les dépendances du dépôt aux avis de sécurité GitHub ; *Malware alerts* signale les paquets identifiés comme malveillants ; *Private vulnerability reporting* ajoute le bouton « Report a vulnerability » dans l'onglet Security et ouvre un échange privé avec l'équipe. Les deux derniers sont activés depuis le 11/12/2026 (SCRUM-57).
+- **Limites** :
+  - les alertes ne bloquent ni Pull Request ni publication : les gates restent ceux de la CI (mécanisme 14) ;
+  - elles portent sur la branche par défaut, `main` : les vulnérabilités corrigées sur `develop` par SCRUM-29 y restent affichées jusqu'à la release de la phase 4 ;
+  - Werkzeug, dépendance indirecte absente de `requirements.txt`, n'y apparaît pas : seul le scan d'image la voit ;
+  - les alertes de paquets malveillants ne couvrent que les avis validés par GitHub, et pas les actions épinglées par SHA ;
+  - un signalement privé n'est utile que si l'équipe lit ses notifications ; aucun délai de réponse n'est garanti.
+
+### Fonctions GitHub laissées désactivées
+
+Choix faits le 11/12/2026 (SCRUM-57), à revoir si le besoin change.
+
+| Fonction | Raison | Conséquence acceptée |
+|---|---|---|
+| CodeQL *default setup* | l'analyse statique est faite par Semgrep (SCRUM-26), avec ses seuils et son fichier d'exceptions ; un second outil donnerait des résultats en double et une deuxième gestion des faux positifs | pas de seconde analyse pour confirmer ou compléter Semgrep |
+| Dependabot *security updates* et *version updates* | les Pull Requests automatiques proposeraient des versions que Connexion 2.14.2 interdit (`flask < 2.3`, `werkzeug < 2.3`, dettes D4, D5 et D7) et ne suivraient pas la règle d'une branche par ticket | les montées de version, y compris celles des actions épinglées par SHA, sont faites à la main dans un ticket ; les alertes restent actives |
+| Fonctions d'IA | leurs résultats ne sont pas reproductibles, alors qu'un contrôle doit donner le même verdict à chaque exécution ; chaque correction doit être comprise et justifiée par l'équipe | pas de suggestion automatique de correctif |
+
 ## Exceptions et faux positifs
 
 VAmPI a été importé depuis le commit upstream `f16052d`. Au premier passage de `pre-commit run` sur les fichiers préparés pour l'import, trois hooks ont échoué : `gitleaks`, `end-of-file-fixer` et `trailing-whitespace`. Après les corrections ci-dessous, tous les hooks applicables sont passés lors d'un second lancement.
