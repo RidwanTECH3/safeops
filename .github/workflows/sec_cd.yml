@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # Used by sbom and sign (SCRUM-31, SCRUM-32): the image is always addressed by digest, never by tag
+    # Used by sbom, sign and verify (SCRUM-31, SCRUM-32): the image is always addressed by digest, never by tag
     outputs:
       image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
@@ -152,28 +152,175 @@ jobs:
 
   sign:
     name: Sign image and provenance (SCRUM-32)
-    needs: publish
+    # After sbom: GHCR has no referrers API, so signature and attestations share one tag and concurrent pushes overwrite each other
+    needs: [publish, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       # Keyless signing: OIDC token, then signature and provenance are pushed next to the image
       id-token: write
       packages: write
-      # attestations: write only if SCRUM-32 uses GitHub artifact attestations
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
-      - name: Placeholder
-        run: echo "À implémenter dans SCRUM-32 (signature et attestation de provenance)"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same version and checksum as in sbom and verify: update the three together
+      - name: Install cosign (pinned + checksum)
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          COSIGN_VERSION=3.1.6
+          curl -fsSL -o cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign" | sha256sum -c -
+          sudo install cosign /usr/local/bin/cosign
+          cosign version | grep GitVersion
+
+      # No key to store: a short-lived certificate ties the signature to this workflow, through the OIDC token
+      - name: Sign image (keyless)
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      # SLSA v1 provenance in the layout of GitHub artifact attestations, which a private repository cannot use without Enterprise Cloud
+      - name: Generate provenance predicate
+        id: provenance
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          file="reports/provenance-${GITHUB_SHA::12}.slsa.json"
+          workflow_path="${GITHUB_WORKFLOW_REF#"${GITHUB_REPOSITORY}/"}"
+          workflow_path="${workflow_path%@*}"
+          jq -n \
+            --arg repo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --arg path "${workflow_path}" \
+            --arg ref "${GITHUB_REF}" \
+            --arg sha "${GITHUB_SHA}" \
+            --arg event "${GITHUB_EVENT_NAME}" \
+            --arg run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" \
+            '{
+              buildDefinition: {
+                buildType: "https://actions.github.io/buildtypes/workflow/v1",
+                externalParameters: {workflow: {ref: $ref, repository: $repo, path: $path}},
+                internalParameters: {github: {event_name: $event}},
+                resolvedDependencies: [{uri: "git+\($repo)@\($ref)", digest: {gitCommit: $sha}}]
+              },
+              runDetails: {
+                builder: {id: "https://github.com/actions/runner/github-hosted"},
+                metadata: {invocationId: $run}
+              }
+            }' > "${file}"
+          echo "file=${file}" >> "${GITHUB_OUTPUT}"
+
+      # Uploaded before the attestation, so the predicate is kept even if attesting fails
+      - name: Upload provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: reports/provenance-*.slsa.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Attest provenance on the image (keyless)
+        env:
+          PREDICATE: ${{ steps.provenance.outputs.file }}
+        run: cosign attest --yes --type slsaprovenance1 --predicate "${PREDICATE}" "${IMAGE}@${DIGEST}"
+
+      - name: Job summary
+        env:
+          PREDICATE: ${{ steps.provenance.outputs.file }}
+        run: |
+          {
+            echo "## Signature et provenance - cosign (SCRUM-32)"
+            echo ""
+            echo "- Image : \`${IMAGE}@${DIGEST}\`"
+            echo "- Signature : sans clé, certificat OIDC de \`${GITHUB_WORKFLOW_REF}\`"
+            echo "- Provenance : SLSA v1, attestée sur l'image (\`cosign attest --type slsaprovenance1\`)"
+            echo "- Fichier : \`${PREDICATE}\` (artefact \`provenance\`)"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   verify:
-    name: Verify signature (SCRUM-32)
-    needs: sign
+    name: Verify signature and provenance (SCRUM-32)
+    needs: [publish, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
+      # No id-token: verifying needs no OIDC token
       packages: read
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      # The only accepted signer: this workflow, on main, authenticated by the GitHub Actions OIDC issuer
+      IDENTITY: https://github.com/RidwanTECH3/safeops/.github/workflows/sec_cd.yml@refs/heads/main
+      ISSUER: https://token.actions.githubusercontent.com
     steps:
-      - name: Placeholder
-        run: echo "À implémenter dans SCRUM-32 (vérification de la signature)"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same version and checksum as in sbom and sign: update the three together
+      - name: Install cosign (pinned + checksum)
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          COSIGN_VERSION=3.1.6
+          curl -fsSL -o cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign" | sha256sum -c -
+          sudo install cosign /usr/local/bin/cosign
+          cosign version | grep GitVersion
+
+      - name: Verify image signature
+        run: |
+          set -euo pipefail
+          cosign verify --certificate-identity "${IDENTITY}" --certificate-oidc-issuer "${ISSUER}" "${IMAGE}@${DIGEST}" > /dev/null
+
+      # cosign checks the signer; the jq filter checks that the provenance describes this image and this commit
+      - name: Verify provenance attestation
+        run: |
+          set -euo pipefail
+          cosign verify-attestation --type slsaprovenance1 --certificate-identity "${IDENTITY}" --certificate-oidc-issuer "${ISSUER}" "${IMAGE}@${DIGEST}" > "${RUNNER_TEMP}/provenance.jsonl"
+          jq -e -s --arg digest "${DIGEST#sha256:}" --arg sha "${GITHUB_SHA}" '
+            any(.[]; (.payload | @base64d | fromjson) as $s
+              | ($s.subject | any(.digest.sha256 == $digest))
+                and (($s.predicate.buildDefinition.resolvedDependencies // []) | any(.digest.gitCommit == $sha)))
+          ' "${RUNNER_TEMP}/provenance.jsonl" > /dev/null
+
+      # The positive checks above passed, so a rejection here comes from the identity policy and not from the registry
+      - name: Check that other identities are rejected
+        run: |
+          set -euo pipefail
+          expect_rejected() {
+            local out
+            if out=$(cosign verify --certificate-identity "$1" --certificate-oidc-issuer "$2" "${IMAGE}@${DIGEST}" 2>&1); then
+              echo "::error::cosign accepted identity '$1' with issuer '$2'"
+              exit 1
+            fi
+            echo "Rejected as expected: $1 (issuer $2)"
+            grep -m 1 '^Error' <<< "${out}" || true
+          }
+          expect_rejected "${IDENTITY%@*}@refs/heads/develop" "${ISSUER}"
+          expect_rejected "https://github.com/attacker/safeops/.github/workflows/sec_cd.yml@refs/heads/main" "${ISSUER}"
+          expect_rejected "${IDENTITY}" "https://accounts.google.com"
+
+      - name: Job summary
+        run: |
+          {
+            echo "## Vérification - cosign (SCRUM-32)"
+            echo ""
+            echo "- Image : \`${IMAGE}@${DIGEST}\`"
+            echo "- Identité attendue : \`${IDENTITY}\`"
+            echo "- Émetteur attendu : \`${ISSUER}\`"
+            echo "- Signature : vérifiée"
+            echo "- Provenance : vérifiée (image et commit \`${GITHUB_SHA::12}\`)"
+            echo "- Autres identités (branche, dépôt, émetteur) : rejetées"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   reports:
     name: CD security reports (SCRUM-28)
