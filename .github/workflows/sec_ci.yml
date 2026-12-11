@@ -68,11 +68,13 @@ jobs:
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: secrets-report
           path: reports/gitleaks-*.sarif
           if-no-files-found: warn
+          # Relancer le job renvoie un artefact du meme nom, ce qui echouerait sinon
+          overwrite: true
 
       - name: Fail if secrets found
         if: steps.scan.outputs.exit != '0'
@@ -114,47 +116,62 @@ jobs:
             vampi/ || sg=$?
           sg=${sg:-0}
           echo "tool_exit=${sg}" >> "$GITHUB_OUTPUT"
+          # Semgrep n'ecrit pas la gravite dans results[].level mais dans la regle
+          # (rules[].defaultConfiguration.level). Une regle introuvable compte comme error, pour ne
+          # jamais laisser passer un finding. Un finding ignore par nosemgrep ne compte pas.
+          count() {
+            jq --arg level "$1" '[.runs[]
+              | (.tool.driver.rules | map({(.id): .defaultConfiguration.level}) | add) as $levels
+              | .results[]?
+              | select((.suppressions // []) | length == 0)
+              | select((.level // $levels[.ruleId] // "error") == $level)] | length' "$REPORT"
+          }
           if [ -f "$REPORT" ]; then
-            ERRORS="$(jq '[.runs[].results[]? | select(.level=="error")] | length' "$REPORT")"
+            ERRORS="$(count error)"; WARNINGS="$(count warning)"; NOTES="$(count note)"
           else
-            ERRORS="-1"
+            ERRORS="-1"; WARNINGS="N/A"; NOTES="N/A"
           fi
-          echo "errors=${ERRORS}" >> "$GITHUB_OUTPUT"
+          {
+            echo "errors=${ERRORS}"
+            echo "warnings=${WARNINGS}"
+            echo "notes=${NOTES}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Job summary
         if: always()
         env:
           REPORT: ${{ steps.scan.outputs.report }}
+          # Memes compteurs que le gate, pour que le resume ne puisse pas le contredire
+          ERRORS: ${{ steps.scan.outputs.errors }}
+          WARNINGS: ${{ steps.scan.outputs.warnings }}
+          NOTES: ${{ steps.scan.outputs.notes }}
         run: |
-          if [ -f "$REPORT" ]; then
-            E="$(jq '[.runs[].results[]? | select(.level=="error")]   | length' "$REPORT")"
-            W="$(jq '[.runs[].results[]? | select(.level=="warning")] | length' "$REPORT")"
-            N="$(jq '[.runs[].results[]? | select(.level=="note")]    | length' "$REPORT")"
-          else
-            E="N/A"; W="N/A"; N="N/A"
-          fi
+          if [ ! -f "$REPORT" ]; then ERRORS="N/A"; fi
           {
             echo "## Analyse statique - Semgrep (SCRUM-26)"
             echo ""
             echo "| Severite | Findings |"
             echo "|---|---|"
-            echo "| ERROR (bloquant) | ${E} |"
-            echo "| WARNING | ${W} |"
-            echo "| INFO | ${N} |"
+            echo "| ERROR (bloquant) | ${ERRORS:-N/A} |"
+            echo "| WARNING | ${WARNINGS:-N/A} |"
+            echo "| INFO | ${NOTES:-N/A} |"
             echo ""
             echo "Rapport : \`${REPORT}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sast-report
           path: reports/semgrep-*.sarif
           if-no-files-found: warn
+          # Relancer le job renvoie un artefact du meme nom, ce qui echouerait sinon
+          overwrite: true
 
       - name: Fail on blocking findings (ERROR)
-        if: steps.scan.outputs.errors != '0' || steps.scan.outputs.tool_exit == '2'
+        # Sans --error, Semgrep sort en 0 meme avec des findings : tout autre code est une erreur de l'outil
+        if: steps.scan.outputs.errors != '0' || steps.scan.outputs.tool_exit != '0'
         run: |
           echo "::error::Semgrep : findings ERROR detectes (ou erreur de l'outil). Politique SCRUM-19 : ERROR bloquant. Voir l'artefact 'sast-report'."
           exit 1
