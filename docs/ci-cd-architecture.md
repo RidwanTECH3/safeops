@@ -14,7 +14,7 @@ flowchart LR
         secrets & sast & sca & scan --> cireports["reports<br/>SCRUM-28<br/>toujours exécuté"]
     end
     subgraph CD["sec_cd.yml : push sur main, lancement manuel"]
-        publish["publish<br/>SCRUM-18<br/>push main, dépôt privé"]
+        publish["publish<br/>SCRUM-18<br/>push main, dépôt de travail"]
         publish --> sbom["sbom<br/>SCRUM-31"]
         publish --> sign["sign<br/>SCRUM-32"]
         sign --> verify["verify<br/>SCRUM-32"]
@@ -46,17 +46,17 @@ Les permissions indiquées sont celles du squelette ; chaque ticket ajoutera uni
 
 ## Où tournent les workflows
 
-Le dépôt de travail est `RidwanTECH3/safeops` ; le workflow `mirror.yml` recopie ses branches vers le dépôt Epitech (voir [SECURITY.md](../SECURITY.md), mécanisme 13). Les deux workflows tournent donc sur les deux dépôts :
-- sur le dépôt privé : tous les jobs ;
+Le dépôt de travail est `RidwanTECH3/safeops`, public ; le workflow `mirror.yml` recopie ses branches vers le dépôt Epitech (voir [SECURITY.md](../SECURITY.md), mécanisme 13). Les deux workflows tournent donc sur les deux dépôts :
+- sur le dépôt de travail : tous les jobs ;
 - sur le dépôt Epitech : les contrôles et les rapports, pour que les exécutions soient visibles sur le dépôt de rendu. `publish` est limité à `RidwanTECH3/safeops`, donc `sbom`, `sign` et `verify`, qui en dépendent, sont sautés.
 
 ## Choix de sécurité
 
-- **Actions épinglées par SHA complet** (`uses: actions/checkout@<sha> # v7.0.1`) : un tag peut être déplacé par le mainteneur ou par un attaquant, un SHA de commit ne peut pas changer. Le réglage « Require actions to be pinned to a full-length commit SHA » du dépôt privé fait refuser par GitHub tout workflow qui ne respecte pas cette règle.
+- **Actions épinglées par SHA complet** (`uses: actions/checkout@<sha> # v7.0.1`) : un tag peut être déplacé par le mainteneur ou par un attaquant, un SHA de commit ne peut pas changer. Le réglage « Require actions to be pinned to a full-length commit SHA » du dépôt de travail fait refuser par GitHub tout workflow qui ne respecte pas cette règle.
 - **Permissions minimales** : `permissions: {}` au niveau du workflow retire tout droit au jeton `GITHUB_TOKEN`, puis chaque job déclare seulement ce qu'il utilise. Seuls `publish` (l'image) et `sbom` (l'attestation du SBOM) peuvent écrire dans le registre, et seuls `sbom` et `sign` obtiennent un jeton OIDC. Dans `sec_cd`, le job `ci` plafonne à `contents: read` tout ce que `sec_ci` peut demander.
 - **Jeton non conservé** : `actions/checkout` est utilisé avec `persist-credentials: false`, pour que le jeton ne reste pas dans la configuration Git du runner, à portée des outils lancés ensuite.
 - **Runners hébergés par GitHub et éphémères** (`ubuntu-24.04`, version fixée plutôt que `ubuntu-latest`) : chaque job démarre sur une machine neuve, détruite à la fin ; rien ne persiste d'une exécution à l'autre, et un job compromis ne peut pas piéger le suivant.
-- **Publication seulement sur `main`, après les contrôles** : `publish` dépend de `ci`, ne s'exécute que sur un push vers `main` du dépôt privé, et publie l'image déjà scannée (transmise en artefact), jamais une image reconstruite entre-temps.
+- **Publication seulement sur `main`, après les contrôles** : `publish` dépend de `ci`, ne s'exécute que sur un push vers `main` du dépôt de travail, et publie l'image déjà scannée (transmise en artefact), jamais une image reconstruite entre-temps.
 - **Concurrence** : une seule exécution par workflow et par branche. Une exécution de PR devenue obsolète est annulée ; une exécution sur `main` n'est jamais annulée, car elle peut être en train de publier. Les noms de groupes sont écrits en dur (`sec_ci-...`, `sec_cd-...`) : dans un workflow appelé, `github.workflow` vaudrait le nom de l'appelant, et les deux workflows se bloqueraient mutuellement.
 - **Durée bornée** : chaque job a un `timeout-minutes`, pour qu'un outil bloqué ne consomme pas de minutes indéfiniment.
 
@@ -77,7 +77,7 @@ Le cache `max` figerait la couche `apk upgrade` à la date du premier build (voi
 
 ## Publication de l'image (`publish`, SCRUM-18)
 
-`publish` ne tourne que sur un push vers `main` du dépôt privé, après le job `ci`. Il télécharge l'artefact `vampi-image`, charge l'image (`docker load`), se connecte à `ghcr.io` avec le `GITHUB_TOKEN` (`packages: write`, aucun autre secret) puis pousse deux tags : `ghcr.io/<propriétaire>/<dépôt>:<sha du commit>` et `:latest`. Le nom est mis en minuscules, comme l'exige le registre.
+`publish` ne tourne que sur un push vers `main` du dépôt de travail, après le job `ci`. Il télécharge l'artefact `vampi-image`, charge l'image (`docker load`), se connecte à `ghcr.io` avec le `GITHUB_TOKEN` (`packages: write`, aucun autre secret) puis pousse deux tags : `ghcr.io/<propriétaire>/<dépôt>:<sha du commit>` et `:latest`. Le nom est mis en minuscules, comme l'exige le registre.
 
 Le digest (`sha256:...`) est lu après le push et exposé en sortie du job (`image` et `digest`). `sbom` et `sign` (SCRUM-31, SCRUM-32) désignent l'image par `image@digest`, jamais par un tag : un tag peut être déplacé, un digest identifie un contenu précis. `latest` est donc une commodité, pas une référence de confiance.
 
@@ -144,8 +144,8 @@ Les `timeout-minutes` sont des plafonds de sécurité par job, pas la cible de d
 
 - **Blocage d'`image-scan`** : depuis SCRUM-29 (PyJWT 2.15.1, Flask 2.2.5), l'image n'a plus de faille `CRITICAL` ni `HIGH` bloquante. Si le job échoue, c'est qu'une nouvelle faille corrigeable est apparue (base de vulnérabilités mise à jour) ou qu'une exception de `.trivyignore` a expiré.
 - **SBOM en asset de release** : `sbom` publie le SBOM dans un artefact et l'attache à l'image, mais pas à une release GitHub : `sec_cd` tourne sur un push vers `main`, où aucune release n'existe encore. Pour `v1.0-automation`, le fichier de l'artefact `sbom` sera joint à la release au moment de sa création (`gh release upload`, étape de la checklist de livraison de SCRUM-33).
-- **Premier test réel de `publish`** : le job ne se déclenche que sur un push vers `main` du dépôt privé. La logique du push et de l'extraction du digest a été testée contre un registre local, mais la connexion à GHCR ne sera exercée qu'au premier merge dans `main`.
+- **Premier test réel de `publish`** : le job ne se déclenche que sur un push vers `main` du dépôt de travail. La logique du push et de l'extraction du digest a été testée contre un registre local, mais la connexion à GHCR ne sera exercée qu'au premier merge dans `main`.
 - **Rapports** : `sec_ci` et `sec_cd` ont chacun leur job `reports`, car `sec_ci` tourne seul sur les PR. Sur `main`, `sec_cd` exécute donc les deux ; SCRUM-28 devra éviter les doublons.
-- **Attestation de provenance (SCRUM-32)** : d'après la documentation GitHub, les attestations d'artefacts GitHub (`attestations: write`) ne sont disponibles sur un dépôt privé qu'avec GitHub Enterprise Cloud. À vérifier dans SCRUM-32 ; l'alternative est une attestation Sigstore poussée dans le registre à côté de l'image, sans `attestations: write`.
-- **Signature sans clé** : elle enregistre le certificat de signature (nom du dépôt et du workflow) dans le journal de transparence public de Sigstore, même pour un dépôt privé. À prendre en compte dans SCRUM-32.
-- **Minutes Actions** : chaque push sur `main` fait tourner les workflows sur les deux dépôts ; la consommation sur le dépôt privé est limitée par l'offre GitHub du compte.
+- **Attestation de provenance (SCRUM-32)** : deux options. Les attestations d'artefacts GitHub (`attestations: write`) étaient écartées tant que le dépôt était privé (GitHub Enterprise Cloud requis) ; il est public depuis le 11/12/2026, donc leur disponibilité est à revérifier dans SCRUM-32. L'alternative est une attestation Sigstore poussée dans le registre à côté de l'image, sans `attestations: write`.
+- **Signature sans clé** : elle enregistre le certificat de signature (nom du dépôt et du workflow) dans le journal de transparence public de Sigstore. Le dépôt étant public, ces informations sont déjà visibles.
+- **Minutes Actions** : chaque push sur `main` fait tourner les workflows sur les deux dépôts. Les runners standards de GitHub sont gratuits pour un dépôt public, donc pour le dépôt de travail ; la consommation du dépôt Epitech dépend de l'offre de l'organisation.
