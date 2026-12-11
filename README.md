@@ -297,7 +297,7 @@ flowchart LR
         secrets & sast & sca & scan --> cireports["reports<br/>SCRUM-28<br/>toujours exécuté"]
     end
     subgraph CD["sec_cd.yml : push sur main, lancement manuel"]
-        publish["publish<br/>SCRUM-18<br/>push main, dépôt privé"]
+        publish["publish<br/>SCRUM-18<br/>push main, dépôt de travail"]
         publish --> sbom["sbom<br/>SCRUM-31"]
         publish --> sign["sign<br/>SCRUM-32"]
         sign --> verify["verify<br/>SCRUM-32"]

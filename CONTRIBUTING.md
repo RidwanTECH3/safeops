@@ -14,8 +14,8 @@ Suivi des tâches : tableau Jira **SAFEOPS** (clé `SCRUM`).
 
 | Dépôt | Rôle | Accès de l'équipe |
 |---|---|---|
-| [`RidwanTECH3/safeops`](https://github.com/RidwanTECH3/safeops) (privé) | Dépôt de travail : branches, Pull Requests, revues | Lecture et écriture |
-| `EpitechBachelorPromo2027/B-DEV-500-REN-5-1-safeops-2` | Dépôt de rendu, recopié automatiquement depuis le dépôt privé par le workflow `mirror.yml` (voir [SECURITY.md](SECURITY.md), mécanisme 13) | **Lecture seule** : ne jamais y pousser ni y merger |
+| [`RidwanTECH3/safeops`](https://github.com/RidwanTECH3/safeops) (public) | Dépôt de travail : branches, Pull Requests, revues | Lecture et écriture |
+| `EpitechBachelorPromo2027/B-DEV-500-REN-5-1-safeops-2` | Dépôt de rendu, recopié automatiquement depuis le dépôt de travail par le workflow `mirror.yml` (voir [SECURITY.md](SECURITY.md), mécanisme 13) | **Lecture seule** : ne jamais y pousser ni y merger |
 
 Nouveau clone :
 
@@ -23,7 +23,7 @@ Nouveau clone :
 git clone https://github.com/RidwanTECH3/safeops.git
 ```
 
-Clone existant du dépôt Epitech : renommer l'ancien remote et faire pointer `origin` vers le dépôt privé, pour que les commandes de ce guide (`git fetch origin`, `git push origin ...`) visent le bon dépôt :
+Clone existant du dépôt Epitech : renommer l'ancien remote et faire pointer `origin` vers le dépôt de travail, pour que les commandes de ce guide (`git fetch origin`, `git push origin ...`) visent le bon dépôt :
 
 ```sh
 git remote rename origin epitech
@@ -77,7 +77,7 @@ Types autorisés : `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`, `se
    git fetch origin
    git merge origin/develop
    ```
-5. Pousser la branche sur le dépôt privé et y ouvrir une **Pull Request vers `develop`**. Passer le ticket en **En cours de revue**.
+5. Pousser la branche sur le dépôt de travail et y ouvrir une **Pull Request vers `develop`**. Passer le ticket en **En cours de revue**.
 6. Après approbation et merge, passer le ticket en **Terminé**. Les branches ne sont jamais supprimées, pour conserver la traçabilité.
 
 ## Convention de commits
@@ -113,11 +113,23 @@ Chaque PR doit :
 
 Le relecteur vérifie : le respect du périmètre du ticket, l'absence de secret, la lisibilité, et la mise à jour de la documentation si nécessaire.
 
+### Ce que la protection de branche impose
+
+`main` et `develop` sont protégées par un ruleset GitHub, sans exception, même pour l'administrateur (voir [SECURITY.md](SECURITY.md), mécanisme 8) :
+- **Pull Request obligatoire** : un push direct est refusé ;
+- **1 approbation** d'un autre membre ; un nouveau commit l'annule, il faut alors redemander une relecture ;
+- **5 checks verts** : `Secret detection (SCRUM-25)`, `Static analysis (SCRUM-26)`, `Dependency analysis (SCRUM-27)`, `Build image (SCRUM-18)`, `Image scan (SCRUM-30)` ;
+- **merge commit uniquement** : bouton « Create a merge commit » ;
+- **ni force push, ni suppression** de ces deux branches.
+
+Ne pas renommer un job de `sec_ci.yml` sans faire modifier le ruleset en même temps : les checks sont requis par leur nom exact, et toutes les PR seraient bloquées.
+
 **Fin de phase** : une PR `develop` → `main`, relue par toute l'équipe, puis un tag de version (`v0.1-inspection`, `v0.2-contribution`, `v0.3-collaboration`, `v1.0-automation`).
 
 ## Règles de sécurité
 
 - Aucun secret (mot de passe, token, clé) dans le code, la configuration ou l'historique. Utiliser des variables d'environnement et un fichier `.env` non versionné.
-- Interdit : `git commit --no-verify`, `git push --force` sur une branche partagée, commit direct sur `main` ou `develop`, push ou merge sur le dépôt Epitech (il casse le miroir).
+- Interdit : `git commit --no-verify`, `git push --force` sur toute branche (GitHub le refuse sur `main` et `develop` ; ailleurs, il fait échouer le miroir), commit direct sur `main` ou `develop`, push ou merge sur le dépôt Epitech (il casse le miroir).
 - Un contrôle de sécurité qui échoue ne se contourne pas : on corrige, ou on documente l'exception dans `SECURITY.md` (CVE, risque, justification).
-- Un secret commité par erreur est considéré comme compromis : prévenir l'équipe et le révoquer, même s'il a été supprimé ensuite.
+- Un secret commité par erreur est considéré comme compromis : prévenir l'équipe et le révoquer, même s'il a été supprimé ensuite. Le dépôt est public : tout ce qui est poussé est visible immédiatement.
+- Si GitHub refuse un push parce qu'il contient un secret (*push protection*), retirer le secret du commit ; ne pas passer outre.
