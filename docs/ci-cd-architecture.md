@@ -1,6 +1,6 @@
 # Architecture des workflows CI/CD
 
-Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), la détection de secrets (`secrets`, Gitleaks, SCRUM-25), `image-scan` (SCRUM-30) et `sbom` (SCRUM-31) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
+Ce document décrit l'architecture des deux workflows de sécurité imposés par le sujet : `.github/workflows/sec_ci.yml` (intégration continue) et `.github/workflows/sec_cd.yml` (livraison continue). À ce stade, `build-image` et `publish` (SCRUM-18), la détection de secrets (`secrets`, Gitleaks, SCRUM-25), `sast` (SCRUM-26), `sca` (SCRUM-27), `image-scan` (SCRUM-30) et `sbom` (SCRUM-31) sont implémentés ; les autres jobs restent des squelettes (SCRUM-17) dont une étape provisoire affiche le ticket qui l'implémentera et réussit. Les seuils de blocage sont définis dans [SECURITY.md](../SECURITY.md) (section « Stratégie de seuils », SCRUM-19) ; les options à appliquer sont dans la section « Seuils à appliquer par job » ci-dessous.
 
 ## Vue d'ensemble
 
@@ -91,6 +91,16 @@ Le digest (`sha256:...`) est lu après le push et exposé en sortie du job (`ima
 - **Permissions** : `packages: write` (pousser l'attestation) et `id-token: write` (signature sans clé). Pas de `contents`, le job ne lit pas le dépôt.
 - **Résumé du job** : image, digest, nombre de composants.
 
+## Analyse statique (`sast`, SCRUM-26)
+
+`sast` analyse `vampi/` avec Semgrep 1.189.0 (version épinglée) et les jeux de règles `p/python` et `p/security-audit`.
+
+- **Une seule passe** : Semgrep écrit un rapport SARIF avec toutes les gravités, puis le job compte les constats dans ce rapport et échoue s'il y a au moins un `ERROR`. Le résumé du job affiche les mêmes compteurs que le gate.
+- **Où lire la gravité** : Semgrep ne remplit pas `results[].level`. La gravité est dans la règle (`rules[].defaultConfiguration.level`) : `error`, `warning` ou `note` (`INFO`). Le job relie donc chaque constat à sa règle. Un constat dont la règle est introuvable compte comme `ERROR`, pour ne jamais passer inaperçu.
+- **Erreur de l'outil** : sans `--error`, Semgrep sort en 0 même s'il trouve des failles. Tout autre code de sortie, ou l'absence de rapport, fait échouer le job.
+- **Exceptions** : un constat marqué `# nosemgrep: <règle>` dans le code n'est pas compté ; un fichier listé dans `.semgrepignore` n'est pas analysé.
+- **Limites** : voir [SECURITY.md](../SECURITY.md), mécanisme 14 (injection SQL de VAmPI non détectée, règles non épinglées).
+
 ## Scan de l'image (`image-scan`, SCRUM-30)
 
 `image-scan` ne reconstruit pas l'image : il télécharge l'artefact `vampi-image`, qui est exactement l'image que `publish` poussera. Il n'extrait que `.trivyignore` du dépôt (`contents: read`).
@@ -104,19 +114,19 @@ Le digest (`sha256:...`) est lu après le push et exposé en sortie du job (`ima
 
 ## Seuils à appliquer par job (SCRUM-19)
 
-La stratégie et sa justification sont dans [SECURITY.md](../SECURITY.md), section « Stratégie de seuils ». Ce tableau donne les options à appliquer dans chaque job. Les jobs eux-mêmes sont modifiés par les tickets indiqués ; le seuil d'`image-scan` est actif depuis SCRUM-30, SCRUM-29 ayant corrigé les dépendances ; ceux de `sast` et `sca` le seront avec SCRUM-26 et SCRUM-27.
+La stratégie et sa justification sont dans [SECURITY.md](../SECURITY.md), section « Stratégie de seuils ». Ce tableau donne les options à appliquer dans chaque job. Les jobs eux-mêmes sont modifiés par les tickets indiqués ; le seuil d'`image-scan` est actif depuis SCRUM-30, SCRUM-29 ayant corrigé les dépendances ; ceux de `sast` et `sca` le sont avec SCRUM-26 et SCRUM-27.
 
 | Workflow | Job | Outil | Rapport complet (toutes sévérités, ne fait jamais échouer) | Gate (fait échouer le job) | Ticket |
 |---|---|---|---|---|---|
 | `sec_ci` | `secrets` | Gitleaks | `gitleaks git . --config gitleaks.toml --redact --report-format sarif --report-path reports/gitleaks-<horodatage>.sarif` | même commande : échec si au moins un secret (code de sortie non nul, `--exit-code`) | SCRUM-25 (en place) |
-| `sec_ci` | `sast` | Semgrep | `semgrep scan --config <règles> --metrics=off --sarif --output reports/semgrep-<horodatage>.sarif` | `semgrep scan --config <règles> --metrics=off --severity ERROR --error` | SCRUM-26 |
+| `sec_ci` | `sast` | Semgrep | `semgrep scan --config p/python --config p/security-audit --metrics off --sarif --output reports/semgrep-<horodatage>.sarif vampi/` | même rapport : échec si au moins un constat dont la règle est `error`, ou si Semgrep échoue | SCRUM-26 (en place) |
 | `sec_ci` | `sca` | Trivy | `trivy fs --scanners vuln --ignorefile .trivyignore --format json --output reports/trivy-sca-<horodatage>.json vampi` | `trivy fs --scanners vuln --ignorefile .trivyignore --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --skip-db-update vampi` | SCRUM-27 |
 | `sec_ci` | `image-scan` | Trivy | `trivy image --input <archive de l'image> --scanners vuln --ignorefile .trivyignore --format json --output reports/trivy-image-<horodatage>.json` | `trivy image --input <archive de l'image> --scanners vuln --ignorefile .trivyignore --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --skip-db-update` | SCRUM-30 |
 | `sec_cd` | `sign` | Cosign | - | `cosign sign --yes <image>@<digest>` : échec si la signature échoue | SCRUM-32 |
 | `sec_cd` | `verify` | Cosign | - | `cosign verify <image>@<digest> --certificate-identity https://github.com/RidwanTECH3/safeops/.github/workflows/sec_cd.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com` | SCRUM-32 |
 
 Règles communes :
-- **Deux passes** pour Semgrep et Trivy : `--severity` filtre aussi le rapport. Une seule passe avec le seuil ferait disparaître `MEDIUM`, `LOW`, `WARNING` et `INFO` des rapports, alors qu'ils doivent rester visibles. La passe « rapport » tourne d'abord, sans seuil ; la passe « gate » réutilise la base de vulnérabilités déjà téléchargée (`--skip-db-update`).
+- **Deux passes** pour Trivy : `--severity` filtre aussi le rapport. Une seule passe avec le seuil ferait disparaître `MEDIUM` et `LOW` des rapports, alors qu'ils doivent rester visibles. La passe « rapport » tourne d'abord, sans seuil ; la passe « gate » réutilise la base de vulnérabilités déjà téléchargée (`--skip-db-update`).
 - **Le rapport est conservé même si le gate échoue** : étape d'envoi du rapport avec `if: always()`.
 - **Interdit sur une étape de gate** : `continue-on-error: true`, `|| true`, ou un code de sortie forcé à 0.
 - **Exceptions** : uniquement dans les fichiers prévus (`gitleaks.toml`, `.semgrepignore`, `.trivyignore`), jamais par une option qui élargit un filtre. `.trivyignore` est à la racine : `--ignorefile .trivyignore` le désigne explicitement, quel que soit le dossier de travail. `gitleaks.toml` n'est lu que s'il est passé avec `--config` (ou la variable `GITLEAKS_CONFIG`) : sans cela, Gitleaks ne charge automatiquement qu'un fichier nommé `.gitleaks.toml`.
