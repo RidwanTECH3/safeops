@@ -1,0 +1,11 @@
+# .semgrepignore - fichiers exclus de l'analyse Semgrep (SCRUM-26).
+#
+# Role : gerer les faux positifs du SAST au niveau des chemins de fichiers,
+# conformement a la strategie de seuils (SECURITY.md). Chaque exclusion doit
+# etre justifiee, datee et relue en Pull Request.
+#
+# Pour ignorer une regle precise sur une ligne de code (plutot qu'un fichier
+# entier), preferer un commentaire `# nosemgrep: <id-de-regle>` dans le code,
+# avec justification, auteur et date.
+#
+# Aucune exclusion active pour l'instant.

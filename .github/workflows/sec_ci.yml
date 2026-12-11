@@ -91,9 +91,73 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Cache: pip cache of the analysis tool, keyed on its pinned version
-      - name: Placeholder
-        run: echo "À implémenter dans SCRUM-26"
+
+      - name: Install Semgrep (pinned)
+        run: |
+          set -euo pipefail
+          pipx install semgrep==1.189.0
+          semgrep --version
+
+      - name: Static analysis (Semgrep)
+        id: scan
+        run: |
+          set -uo pipefail
+          mkdir -p reports
+          TS="$(date -u +%Y-%m-%d_%H%M%S)"
+          REPORT="reports/semgrep-${TS}.sarif"
+          echo "report=${REPORT}" >> "$GITHUB_OUTPUT"
+          # Scan de l'application ; toutes les severites dans le rapport, le blocage est decide ensuite.
+          semgrep scan \
+            --config p/python --config p/security-audit \
+            --sarif --output "$REPORT" \
+            --metrics off --disable-version-check \
+            vampi/ || sg=$?
+          sg=${sg:-0}
+          echo "tool_exit=${sg}" >> "$GITHUB_OUTPUT"
+          if [ -f "$REPORT" ]; then
+            ERRORS="$(jq '[.runs[].results[]? | select(.level=="error")] | length' "$REPORT")"
+          else
+            ERRORS="-1"
+          fi
+          echo "errors=${ERRORS}" >> "$GITHUB_OUTPUT"
+
+      - name: Job summary
+        if: always()
+        env:
+          REPORT: ${{ steps.scan.outputs.report }}
+        run: |
+          if [ -f "$REPORT" ]; then
+            E="$(jq '[.runs[].results[]? | select(.level=="error")]   | length' "$REPORT")"
+            W="$(jq '[.runs[].results[]? | select(.level=="warning")] | length' "$REPORT")"
+            N="$(jq '[.runs[].results[]? | select(.level=="note")]    | length' "$REPORT")"
+          else
+            E="N/A"; W="N/A"; N="N/A"
+          fi
+          {
+            echo "## Analyse statique - Semgrep (SCRUM-26)"
+            echo ""
+            echo "| Severite | Findings |"
+            echo "|---|---|"
+            echo "| ERROR (bloquant) | ${E} |"
+            echo "| WARNING | ${W} |"
+            echo "| INFO | ${N} |"
+            echo ""
+            echo "Rapport : \`${REPORT}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sast-report
+          path: reports/semgrep-*.sarif
+          if-no-files-found: warn
+
+      - name: Fail on blocking findings (ERROR)
+        if: steps.scan.outputs.errors != '0' || steps.scan.outputs.tool_exit == '2'
+        run: |
+          echo "::error::Semgrep : findings ERROR detectes (ou erreur de l'outil). Politique SCRUM-19 : ERROR bloquant. Voir l'artefact 'sast-report'."
+          exit 1
 
   sca:
     name: Dependency analysis (SCRUM-27)
